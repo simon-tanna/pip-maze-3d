@@ -54,6 +54,17 @@ describe('palette', () => {
     }
   });
 
+  it('BARK reads apart from stone, sand and hero browns', () => {
+    const others = (Object.keys(P) as ColorName[]).filter((k) => /^(STONE|SAND$|HERO_)/.test(k));
+    expect(others.length).toBeGreaterThan(10);
+    const bark = color('BARK').convertLinearToSRGB();
+    for (const other of others) {
+      const c = color(other).convertLinearToSRGB();
+      const d = 255 * Math.hypot(bark.r - c.r, bark.g - c.g, bark.b - c.b);
+      expect(d, `BARK vs ${other}`).toBeGreaterThan(30);
+    }
+  });
+
   it('gives Pip white eyes and dark pupils of his own (ticket 11)', () => {
     const l = (name: ColorName) => color(name).getHSL({ h: 0, s: 0, l: 0 }).l;
     expect(l('HERO_EYE')).toBeGreaterThan(0.6);
