@@ -1,0 +1,52 @@
+# Vines frame-time bench
+
+`tests/e2e/bench.spec.ts` on the Playwright `gpu` project: real-GPU Chromium (ANGLE Metal,
+new headless mode), 1920×1080 at device scale 1. Each pass boots `?seed=42&level=0`
+unpaused, resets `__game.stats` once level 0 plays, and walks the e2e routes of levels 0
+and 1 in real time (keys held on the wall clock, hazards ignoring the hero, the level
+transition and the key hit-stops included). It records `__game.stats.summary()` and the
+peak triangles of one render call (the scene pass with its shadow maps). Three passes; the
+`[bench]` line is the median of each field.
+
+```sh
+BENCH=1 DEV_PORT=5199 pnpm exec playwright test --project=gpu                  # uncapped
+BENCH=1 BENCH_CAPPED=1 DEV_PORT=5199 pnpm exec playwright test --project=gpu   # capped
+```
+
+Uncapped adds `--disable-gpu-vsync --disable-frame-rate-limit`, so frame time is the work
+per frame. Capped keeps the display's 60 Hz limit, as a player sees it.
+
+**Gate (Task 6):** with the vines rendering, uncapped median mean and p95 within 10% of the
+baseline below, and capped p95 ≤ 16.7 ms.
+
+## Baseline (no vines)
+
+Commit `2abd548` (vines built but not wired into `main.ts`). GPU: `ANGLE (Apple, ANGLE
+Metal Renderer: Apple M3, Unspecified Version)`, headless.
+
+| Run      | frames | meanMs | p95Ms | worstMs | over33 | peak triangles |
+| -------- | -----: | -----: | ----: | ------: | -----: | -------------: |
+| uncapped |   2125 |  10.76 |  13.7 |    31.9 |      0 |        381,196 |
+| capped   |   1370 |  16.67 |  16.7 |    16.8 |      0 |        381,168 |
+
+Per pass:
+
+| Run      | Pass | frames | meanMs | p95Ms | worstMs | over33 |
+| -------- | ---: | -----: | -----: | ----: | ------: | -----: |
+| uncapped |    1 |   2185 |  10.46 |  13.3 |    31.2 |      0 |
+| uncapped |    2 |   2125 |  10.76 |  13.7 |    31.9 |      0 |
+| uncapped |    3 |   2108 |  11.11 |  14.1 |   784.6 |      1 |
+| capped   |    1 |   1370 |  16.67 |  16.8 |    16.8 |      0 |
+| capped   |    2 |   1370 |  16.67 |  16.7 |    16.8 |      0 |
+| capped   |    3 |   1370 |  16.67 |  16.7 |    16.8 |      0 |
+
+A repeat uncapped run (same render path; the GLB trim doesn't render yet) gave medians
+mean 11.02, p95 12.9 (passes: mean 10.72 / 11.04 / 11.02, p95 13.3 / 12.8 / 12.9). So
+between runs the median mean moves about 2.5% and the median p95 about 6%.
+
+Notes:
+
+- `worstMs` has an occasional single ~800 ms frame (1 pass in 3, twice in the repeat), a
+  one-off hitch, not a trend. It isn't gated; read `over33` with it.
+- Capped frames are vsync-quantised: p95 sits on 16.7–16.8 ms, so the capped gate is
+  at the edge of the quantisation even without vines.

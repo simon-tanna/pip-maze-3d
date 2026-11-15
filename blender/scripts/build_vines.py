@@ -60,6 +60,16 @@ SPAN_STRANDS = [3, 2, 3, 3]
 BRAID = 0.07  # how far each strand winds off the braid's centre
 SMOOTH_ANGLE = math.radians(50)
 
+# Geometry budget (tests/unit/vines-glb.test.ts): at most 2,500 triangles per span variant
+# and per curtain variant, all parts summed. Tendrils are ringed about every TENDRIL_STEP,
+# thin tubes get few sides (`thin_sides`), and a span's bark strand has BARK_RINGS rings of
+# BARK_SIDES.
+TENDRIL_STEP = 0.1
+BARK_RINGS = 32
+BARK_SIDES = 6
+SPAN_LEAF_STATIONS = 4
+CURTAIN_LEAF_STATIONS = 3
+
 
 def reset_scene() -> None:
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -155,31 +165,36 @@ def tube(bm, path, radii, segments: int) -> None:
         bm.faces.new((end, rings[-1][i], rings[-1][j]))
 
 
+def thin_sides(radius: float) -> int:
+    """Sides for a tube under 2 cm: 3 below 1.8 cm, else 4."""
+    return 3 if radius < 0.018 else 4
+
+
 def leaf(bm, base, along, up, length: float, width: float, droop: float, fold: float,
-         fits) -> None:
+         fits, stations: int = SPAN_LEAF_STATIONS) -> None:
     """A broad leaf from `base`: a blade `length` long along `along`, `width` across, its
     face towards `up`, the tip drooping `droop` (a share of the length) and its edges
-    folded `fold` below the midrib so it reads as a ridge. Shrunk until every point
-    `fits`; skipped if it never does."""
+    folded `fold` below the midrib so it reads as a ridge, with `stations` rows of verts
+    between base and tip. Shrunk until every point `fits`; skipped if it never does."""
     along = along.normalized()
     up = (up - along * up.dot(along)).normalized()
     side = along.cross(up)  # side × along = up: the faces below wind towards `up`
     for scale in [1.0, 0.85, 0.7, 0.55]:
         size, w = length * scale, width * scale
-        stations = []
-        for k in range(1, 7):
-            u = k / 7
+        rows_at = []
+        for k in range(1, stations + 1):
+            u = k / (stations + 1)
             c = base + along * size * u - up * droop * size * u * u
             half = w / 2 * math.sin(math.pi * u ** 0.8)
-            stations.append((c - side * half - up * fold * half, c,
-                             c + side * half - up * fold * half))
+            rows_at.append((c - side * half - up * fold * half, c,
+                            c + side * half - up * fold * half))
         tip = base + along * size - up * droop * size
-        if all(fits(co) for co in (base, tip, *(p for s in stations for p in s))):
+        if all(fits(co) for co in (base, tip, *(p for s in rows_at for p in s))):
             break
     else:
         return
     b, t = bm.verts.new(base), bm.verts.new(tip)
-    rows = [[bm.verts.new(co) for co in s] for s in stations]
+    rows = [[bm.verts.new(co) for co in s] for s in rows_at]
     bm.faces.new((b, rows[0][1], rows[0][0]))
     bm.faces.new((b, rows[0][2], rows[0][1]))
     for (l0, m0, r0), (l1, m1, r1) in zip(rows, rows[1:]):
@@ -191,11 +206,11 @@ def leaf(bm, base, along, up, length: float, width: float, droop: float, fold: f
 
 def drip(bm, top, length: float, radius: float, rng: random.Random) -> None:
     """A moss drip: a short tapered tuft hanging from `top` (a Blender point)."""
-    steps = 4
+    steps = 3
     lean = Vector((rng.uniform(-0.02, 0.02), 0, 0))
     path = [top + lean * (k / steps) - Vector((0, 0, length * k / steps)) for k in range(steps + 1)]
     radii = [radius * (1 - 0.85 * k / steps) for k in range(steps + 1)]
-    tube(bm, path, radii, 5)
+    tube(bm, path, radii, thin_sides(radius))
 
 
 # ---- spans -------------------------------------------------------------------------
@@ -279,21 +294,21 @@ def span_bark(span: Span, rng: random.Random):
     bm = bmesh.new()
     for s in range(span.strands):
         left, right = span.ends[s]
-        xs = [-left + (left + right) * k / 52 for k in range(53)]
+        xs = [-left + (left + right) * k / (BARK_RINGS - 1) for k in range(BARK_RINGS)]
         path, radii = [], []
         for x in xs:
             up, south, r = span.strand(s, x)
             path.append(at(x, up, south))
             radii.append(r)
-        tube(bm, path, radii, 8)
+        tube(bm, path, radii, BARK_SIDES)
     for side in (-1, 1):  # a root forking off along each cap
         s = rng.randrange(span.strands)
         up, south, r = span.strand(s, side * 1.02)
         fork = rng.choice((-1, 1)) * rng.uniform(0.08, 0.13)
         reach = rng.uniform(1.18, 1.27)
         path, radii = [], []
-        for k in range(7):
-            t = k / 6
+        for k in range(5):
+            t = k / 4
             x = side * (1.02 + (reach - 1.02) * t)
             rr = 0.7 * r * (1 - 0.8 * t)
             path.append(at(x, rr + 0.004, south + fork * smooth(t * 1.3)))
@@ -304,7 +319,7 @@ def span_bark(span: Span, rng: random.Random):
 
 def u_loop(span: Span, x1: float, x2: float, depth: float, south: float):
     """A tendril path hanging from the braid at x1 and x2 in a U below it."""
-    steps = max(8, round(abs(x2 - x1) / 0.04))
+    steps = max(5, round(abs(x2 - x1) / TENDRIL_STEP))
     y1, y2 = span.bottom(x1)[0] + 0.02, span.bottom(x2)[0] + 0.02
     floor = SPAN_MIN_Y + 0.03
     while depth > 0.03:
@@ -340,7 +355,7 @@ def span_leaf(span: Span, rng: random.Random):
         x2 = min(x1 + rng.uniform(0.45, 0.9), 0.92)
         south = (-1 if n == 1 else 1) * rng.uniform(0.1, 0.16)
         path = u_loop(span, x1, x2, rng.uniform(0.22, 0.38), south)
-        tube(bm, path, [0.02] * len(path), 6)
+        tube(bm, path, [0.02] * len(path), thin_sides(0.02))
         for t in [0.3, 0.7]:  # small leaves along the loop
             p = path[round(t * (len(path) - 1))]
             leaf(bm, p, at(rng.uniform(-1, 1), 0.4, south * 4), at(0, 1, 0), 0.12, 0.07, 0.3, 0.2, span_fits)
@@ -361,20 +376,21 @@ def span_drip(span: Span, rng: random.Random):
     # An inner tendril spiralling round the braid.
     turns, phase = rng.uniform(2.0, 3.0), rng.uniform(0, math.tau)
     reach = BRAID + 0.06
+    rings = 31  # about TENDRIL_STEP along the spiral
     path = []
-    for k in range(61):
-        x = -0.92 + 1.84 * k / 60
+    for k in range(rings):
+        x = -0.92 + 1.84 * k / (rings - 1)
         mid = span.centre(x, max(span.radii) + 0.005)
         theta = phase + math.pi * turns * x
         w = span.braid_weight(x)
         path.append(at(x, mid + reach * w * math.sin(theta) + (1 - w) * 0.03,
                        reach * w * math.cos(theta)))
-    tube(bm, path, [0.012] * len(path), 5)
+    tube(bm, path, [0.012] * len(path), thin_sides(0.012))
     for _ in range(rng.randint(1, 2)):  # and small inner loops close under it
         x1 = rng.uniform(-0.7, 0.4)
         path = u_loop(span, x1, x1 + rng.uniform(0.25, 0.4), rng.uniform(0.08, 0.14),
                       rng.uniform(-0.03, 0.03))
-        tube(bm, path, [0.012] * len(path), 5)
+        tube(bm, path, [0.012] * len(path), thin_sides(0.012))
     return bm
 
 
@@ -405,7 +421,7 @@ def strand_path(x0: float, length: float, south: float, bow: float, sway: float,
                 rng: random.Random):
     """A tendril from just over the cap edge straight down the face, swaying in x and
     bowing south a little."""
-    steps = max(6, round(length / 0.05))
+    steps = max(4, round(length / TENDRIL_STEP))
     phase = rng.uniform(0, math.tau)
     return [at(x0 + sway * math.sin(phase + 4.5 * k / steps),
                0.025 - (length + 0.025) * k / steps,
@@ -422,14 +438,15 @@ def curtain_leaf(variant: int, rng: random.Random):
         length = rng.uniform(1.6, 1.74) if s == longest else rng.uniform(0.8, 1.6)
         path = strand_path(x0, length, 0.08, 0.03, 0.04, rng)
         radii = [0.016 * (1 - 0.6 * k / (len(path) - 1)) for k in range(len(path))]
-        tube(bm, path, radii, 6)
-        for k in range(2, len(path) - 1, 2):
+        tube(bm, path, radii, thin_sides(radii[0]))
+        for k in range(1, len(path) - 1):  # a leaf about every 10 cm, alternating sides
             p = path[k]
             if p.z > -0.12:
                 continue
-            side = 1 if (k // 2 + s) % 2 else -1
+            side = 1 if (k + s) % 2 else -1
             leaf(bm, p, at(side * 0.8, -0.6, 0.12), at(0, 0, 1),
-                 rng.uniform(0.12, 0.17), rng.uniform(0.07, 0.09), 0.2, 0.15, curtain_fits)
+                 rng.uniform(0.12, 0.17), rng.uniform(0.07, 0.09), 0.2, 0.15, curtain_fits,
+                 CURTAIN_LEAF_STATIONS)
     return bm
 
 
@@ -438,18 +455,20 @@ def curtain_drip(rng: random.Random):
     # A garland along the cap edge that the tendrils hang from.
     half = CURTAIN_WIDTH / 2 - 0.08
     dip = rng.uniform(0.03, 0.06)
-    path = [at(-half + 2 * half * k / 24, -0.02 - dip * math.sin(math.pi * k / 24), 0.09)
-            for k in range(25)]
-    tube(bm, path, [0.02] * len(path), 6)
-    for k in range(3, 22, 4):
+    rings = 11
+    path = [at(-half + 2 * half * k / (rings - 1),
+               -0.02 - dip * math.sin(math.pi * k / (rings - 1)), 0.09)
+            for k in range(rings)]
+    tube(bm, path, [0.02] * len(path), thin_sides(0.02))
+    for k in range(1, rings - 1, 2):
         p = path[k] + Vector((rng.uniform(-0.03, 0.03), 0, 0))
         drip(bm, p - Vector((0, 0, 0.015)), rng.uniform(0.08, 0.14), 0.018, rng)
     # Darker inner strands between and just behind the tendrils, with drips.
     for _ in range(rng.randint(2, 3)):
         x0 = rng.uniform(-0.32, 0.32)
         path = strand_path(x0, rng.uniform(0.8, 1.4), 0.065, 0.015, 0.03, rng)
-        tube(bm, path, [0.012] * len(path), 5)
-        for k in range(4, len(path) - 2, rng.randint(5, 7)):
+        tube(bm, path, [0.012] * len(path), thin_sides(0.012))
+        for k in range(2, len(path) - 1, rng.randint(3, 4)):
             drip(bm, path[k], rng.uniform(0.06, 0.1), 0.016, rng)
     return bm
 

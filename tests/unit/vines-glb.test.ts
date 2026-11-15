@@ -49,6 +49,14 @@ function points(names: string[]): Vector3[] {
 }
 const eps = 0.02;
 
+/** Triangles per span variant and per curtain variant, all parts summed (Task 4b's budget). */
+const TRIANGLE_BUDGET = 2_500;
+
+const triangles = (name: string): number => {
+  const g = mesh(name).geometry;
+  return (g.getIndex()?.count ?? g.getAttribute('position').count) / 3;
+};
+
 /** Area of the triangles facing south (+z), projected onto the x/y (wall) plane. */
 function southArea(g: BufferGeometry): number {
   const p = g.getAttribute('position');
@@ -77,6 +85,24 @@ describe('vines GLB', () => {
     });
     expect(meshes.length).toBe(SPAN_VARIANTS * 3 + CURTAIN_VARIANTS * 2);
     expect(meshes.sort()).toEqual([...spanNames, ...curtainNames].sort());
+  });
+
+  it('keeps each span and curtain variant within the triangle budget, no part empty', () => {
+    const groups: [variant: string, names: string[]][] = [
+      ...variants(SPAN_VARIANTS).map((v): [string, string[]] => [
+        `span ${v}`,
+        SPAN_PARTS.map((p) => spanNode(v, p)),
+      ]),
+      ...variants(CURTAIN_VARIANTS).map((v): [string, string[]] => [
+        `curtain ${v}`,
+        CURTAIN_PARTS.map((p) => curtainNode(v, p)),
+      ]),
+    ];
+    for (const [variant, names] of groups) {
+      for (const name of names) expect(triangles(name), name).toBeGreaterThanOrEqual(1);
+      const total = names.reduce((sum, name) => sum + triangles(name), 0);
+      expect(total, variant).toBeLessThanOrEqual(TRIANGLE_BUDGET);
+    }
   });
 
   it('carries no lights', () => {
