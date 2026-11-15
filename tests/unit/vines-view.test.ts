@@ -1,11 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { Euler, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three';
-import type {
-  InstancedBufferAttribute,
-  Material,
-  Object3D,
-  WebGLProgramParametersWithUniforms,
-} from 'three';
+import type { Material, Object3D, WebGLProgramParametersWithUniforms } from 'three';
 import { gltfKit } from '@assets/models';
 import type { Gltf } from '@assets/models';
 import { CURTAIN_VARIANTS, SPAN_VARIANTS } from '@core/decor';
@@ -14,7 +9,6 @@ import { MAP_COLS, MAP_ROWS } from '@core/generator';
 import { TILE_SIZE, tileToWorld } from '@core/grid';
 import { WALL_HEIGHT } from '@render/chamber-kit';
 import { look } from '@render/look';
-import { FADE_ATTRIBUTE } from '@render/vine-material';
 import type { VineUniforms } from '@render/vine-material';
 import {
   CURTAIN_LENGTH,
@@ -90,21 +84,12 @@ const matrixAt = (mesh: InstancedMesh, i: number) => {
   mesh.getMatrixAt(i, m);
   return m;
 };
-const fadeAttr = (mesh: InstancedMesh) =>
-  mesh.geometry.getAttribute(FADE_ATTRIBUTE) as InstancedBufferAttribute | undefined;
 /** `xs[i]`, failing the test if it is missing. */
 function at<T>(xs: readonly T[], i: number): T {
   const x = xs[i];
   if (x === undefined) throw new Error(`no element ${i}`);
   return x;
 }
-/** The fade attribute a mesh must carry. */
-function fadeOf(mesh: InstancedMesh): InstancedBufferAttribute {
-  const attr = fadeAttr(mesh);
-  if (!attr) throw new Error(`${mesh.name} has no ${FADE_ATTRIBUTE}`);
-  return attr;
-}
-
 /** The uniforms a view's patched materials hand to the shader. */
 function uniformsOf(view: VinesView) {
   const material = at(meshes(view.group), 0).material as Material;
@@ -116,10 +101,6 @@ function uniformsOf(view: VinesView) {
   material.onBeforeCompile(shader, null as never);
   return shader.uniforms as unknown as VineUniforms;
 }
-
-/** A span at (5, 5) and a hero `d` metres east of its centre. */
-const centre = tileToWorld(5, 5);
-const east = (d: number) => ({ x: centre.x + d, z: centre.z });
 
 describe('spanMatrix', () => {
   it('sits on the corridor centre at cap height', () => {
@@ -215,7 +196,7 @@ describe('vines view', () => {
     }
   });
 
-  it("each variant's parts share one fade attribute and the same slot order", () => {
+  it("each variant's parts share the same slot order", () => {
     const v = createVinesView(kit, { reducedMotion: () => false });
     v.build(
       [
@@ -227,10 +208,8 @@ describe('vines view', () => {
     );
     for (let variant = 0; variant < SPAN_VARIANTS; variant++) {
       const ps = SPAN_PARTS.map((p) => meshOf(v.group, spanNode(variant, p)));
-      const attr = fadeAttr(at(ps, 0));
       for (const mesh of ps) {
         expect(mesh.count, mesh.name).toBe(at(ps, 0).count);
-        expect(fadeAttr(mesh), mesh.name).toBe(attr);
         for (let i = 0; i < mesh.count; i++) {
           expect(matrixAt(mesh, i).equals(matrixAt(at(ps, 0), i)), mesh.name).toBe(true);
         }
@@ -240,21 +219,14 @@ describe('vines view', () => {
     expect(meshOf(v.group, spanNode(2, 'leaf')).count).toBe(1);
     const cs = CURTAIN_PARTS.map((p) => meshOf(v.group, curtainNode(3, p)));
     expect(cs.map((m) => m.count)).toEqual([2, 2]);
-    expect(fadeAttr(at(cs, 0))).toBe(fadeAttr(at(cs, 1)));
     expect(matrixAt(at(cs, 1), 1).equals(matrixAt(at(cs, 0), 1))).toBe(true);
   });
 
-  it('every mesh with a patched material carries an instanceFade attribute of full capacity', () => {
+  it('every mesh has a patched material on the one program, and no fade attribute', () => {
     const v = createVinesView(kit, { reducedMotion: () => false });
     for (const mesh of meshes(v.group)) {
-      const attr = fadeAttr(mesh);
-      expect(attr, mesh.name).toBeDefined();
-      expect(attr?.count, mesh.name).toBe(CAPACITY);
       expect((mesh.material as Material).customProgramCacheKey(), mesh.name).toBe('vine');
-    }
-    for (let variant = 0; variant < CURTAIN_VARIANTS; variant++) {
-      const attr = fadeOf(meshOf(v.group, curtainNode(variant, 'leaf')));
-      expect(Array.from(attr.array).every((f) => f === 1)).toBe(true);
+      expect(mesh.geometry.getAttribute('instanceFade'), mesh.name).toBeUndefined();
     }
   });
 
@@ -271,88 +243,13 @@ describe('vines view', () => {
       expect(mesh.material).not.toBe(node.material);
       expect(mesh.geometry).not.toBe(node.geometry);
     });
-    expect(kit.getNode(at(am, 0).name).geometry.getAttribute(FADE_ATTRIBUTE)).toBeUndefined();
     expect(uniformsOf(a).swayAmp).not.toBe(uniformsOf(b).swayAmp);
     D.swayAmp = 0.1;
-    a.update({ timeMs: 0, hero: east(10) });
-    b.update({ timeMs: 0, hero: east(10) });
+    a.update({ timeMs: 0 });
+    b.update({ timeMs: 0 });
     expect(a.motion().swayAmp).toBeCloseTo(0.1);
     expect(b.motion().swayAmp).toBe(0);
     expect(uniformsOf(a).swayAmp.value).toBeCloseTo(0.1);
-  });
-
-  it('fades a span to 0 within spanFadeMs once Pip is within spanFadeRadius, and back to 1 when he leaves', () => {
-    D.spanFadeRadius = 2.5;
-    D.spanFadeMs = 200;
-    const v = createVinesView(kit, { reducedMotion: () => false });
-    v.build([span()], []);
-    let t = 1000;
-    v.update({ timeMs: t, hero: east(3.5) });
-    expect(v.fades()).toEqual([1]);
-    const attr = fadeOf(meshOf(v.group, spanNode(0, 'bark')));
-    const steps = (hero: { x: number; z: number }, n: number) => {
-      for (let i = 0; i < n; i++) v.update({ timeMs: (t += 16), hero });
-    };
-    steps(east(2), 1); // 1.5 m: a walk, not a jump
-    expect(at(v.fades(), 0)).toBeCloseTo(1 - 16 / 200);
-    steps(east(2), 5);
-    expect(at(v.fades(), 0)).toBeGreaterThan(0);
-    expect(at(v.fades(), 0)).toBeLessThan(1);
-    steps(east(2), Math.ceil(200 / 16));
-    expect(v.fades()).toEqual([0]);
-    expect(attr.array[0]).toBe(0);
-    steps(east(3.5), 1);
-    expect(at(v.fades(), 0)).toBeCloseTo(16 / 200);
-    steps(east(3.5), Math.ceil(200 / 16));
-    expect(v.fades()).toEqual([1]);
-    expect(attr.array[0]).toBe(1);
-  });
-
-  it('snaps to faded when Pip is under a span at the first update after build', () => {
-    const v = createVinesView(kit, { reducedMotion: () => false });
-    v.update({ timeMs: 0, hero: east(0) });
-    v.build([span(), span({ col: 20 })], []);
-    v.update({ timeMs: 16, hero: east(0) });
-    expect(v.fades()).toEqual([0, 1]);
-  });
-
-  it('snaps when the hero jumps more than TILE_SIZE between updates (a respawn)', () => {
-    const v = createVinesView(kit, { reducedMotion: () => false });
-    v.build([span()], []);
-    v.update({ timeMs: 0, hero: east(10) });
-    expect(v.fades()).toEqual([1]);
-    const attr = fadeOf(meshOf(v.group, spanNode(0, 'leaf')));
-    expect(attr.array[0]).toBe(1); // drawn, not left at the buffer's initial 0
-    v.update({ timeMs: 16, hero: east(0) });
-    expect(v.fades()).toEqual([0]);
-    v.update({ timeMs: 32, hero: east(10) });
-    expect(v.fades()).toEqual([1]);
-  });
-
-  it('holds when sim time stands still or goes back, and moves again on the next forward step', () => {
-    D.spanFadeMs = 200;
-    const v = createVinesView(kit, { reducedMotion: () => false });
-    v.build([span()], []);
-    v.update({ timeMs: 5000, hero: east(3.5) });
-    expect(v.fades()).toEqual([1]);
-    v.update({ timeMs: 5000, hero: east(2) });
-    expect(v.fades()).toEqual([1]);
-    v.update({ timeMs: 4000, hero: east(2) });
-    expect(v.fades()).toEqual([1]);
-    v.update({ timeMs: 4016, hero: east(2) });
-    const f = at(v.fades(), 0);
-    expect(f).toBeCloseTo(1 - 16 / 200);
-    expect(f).toBeGreaterThanOrEqual(0);
-    expect(f).toBeLessThanOrEqual(1);
-  });
-
-  it('snaps every frame when spanFadeMs is 0', () => {
-    D.spanFadeMs = 0;
-    const v = createVinesView(kit, { reducedMotion: () => false });
-    v.build([span()], []);
-    v.update({ timeMs: 0, hero: east(3.5) });
-    v.update({ timeMs: 16, hero: east(2) });
-    expect(v.fades()).toEqual([0]);
   });
 
   it('a second, smaller build leaves no stale instances', () => {
@@ -361,26 +258,24 @@ describe('vines view', () => {
       Array.from({ length: 5 }, (_, i) => span({ col: 2 + 3 * i, variant: 0 })),
       [curtain(), curtain({ col: 14 })],
     );
-    v.update({ timeMs: 0, hero: east(0) });
+    v.update({ timeMs: 0 });
     v.build([span({ variant: 1 }), span({ col: 20, variant: 1 })], []);
     for (const p of SPAN_PARTS) {
       expect(meshOf(v.group, spanNode(0, p)).count).toBe(0);
       expect(meshOf(v.group, spanNode(1, p)).count).toBe(2);
     }
     for (const p of CURTAIN_PARTS) expect(meshOf(v.group, curtainNode(0, p)).count).toBe(0);
-    v.update({ timeMs: 16, hero: east(10) });
-    expect(v.fades().length).toBe(2);
-    expect(v.fades()).toEqual([1, 1]);
+    v.update({ timeMs: 16 });
   });
 
   it('reduced motion zeroes the sway on the next frame', () => {
     let reduced = false;
     D.swayAmp = 0.05;
     const v = createVinesView(kit, { reducedMotion: () => reduced });
-    v.update({ timeMs: 0, hero: east(10) });
+    v.update({ timeMs: 0 });
     expect(v.motion().swayAmp).toBeCloseTo(0.05);
     reduced = true;
-    v.update({ timeMs: 16, hero: east(10) });
+    v.update({ timeMs: 16 });
     expect(v.motion().swayAmp).toBe(0);
     expect(uniformsOf(v).swayAmp.value).toBe(0);
   });
@@ -388,30 +283,28 @@ describe('vines view', () => {
   it('look values are live', () => {
     const v = createVinesView(kit, { reducedMotion: () => false });
     v.build([span({ jitter: 0.5 })], [curtain({ jitter: 0.5 })]);
-    v.update({ timeMs: 2500, hero: east(0) });
+    v.update({ timeMs: 2500 });
     const u = uniformsOf(v);
     expect(u.swayTime.value).toBeCloseTo(2.5);
     D.swayAmp = 0.12;
     D.swayHz = 1.1;
     D.swayDepth = 0.9;
-    v.update({ timeMs: 2516, hero: east(0) });
+    v.update({ timeMs: 2516 });
     expect(u.swayAmp.value).toBeCloseTo(0.12);
     expect(u.swayHz.value).toBeCloseTo(1.1);
     expect(u.swayDepth.value).toBeCloseTo(0.9);
 
     const bark = meshOf(v.group, spanNode(0, 'bark'));
     const leaf = meshOf(v.group, curtainNode(0, 'leaf'));
-    const fades = [...v.fades()];
     D.spanScaleJitter = 0.4;
     D.curtainLength = 1.2;
-    v.update({ timeMs: 2532, hero: east(0) });
+    v.update({ timeMs: 2532 });
     expect(parts(matrixAt(bark, 0)).s.y).toBeCloseTo(1 - 0.4 * 0.5);
     expect(parts(matrixAt(leaf, 0)).s.y).toBeCloseTo(
       (1.2 * (1 - D.curtainJitter * 0.5)) / CURTAIN_LENGTH,
     );
     D.curtainJitter = 0;
-    v.update({ timeMs: 2548, hero: east(0) });
+    v.update({ timeMs: 2548 });
     expect(parts(matrixAt(leaf, 0)).s.y).toBeCloseTo(1.2 / CURTAIN_LENGTH);
-    expect(v.fades()).toEqual(fades);
   });
 });

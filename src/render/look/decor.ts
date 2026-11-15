@@ -19,10 +19,6 @@ export const decor = section(
     spanChance: SPAN_CHANCE,
     /** Share of wall-north floor tiles that get a curtain. Read when a level is built. */
     curtainChance: CURTAIN_CHANCE,
-    /** Metres from a span's centre within which Pip fades it out. */
-    spanFadeRadius: 2.5,
-    /** Milliseconds of sim time a span takes to fade fully out or in (0 snaps). */
-    spanFadeMs: 200,
     /** Metres of sway at full depth (0 under reduced motion). */
     swayAmp: 0.04,
     /** Sway cycles per second. */
@@ -44,8 +40,6 @@ export const decor = section(
     mossOffset: [0, 0.1, 0.005],
     spanChance: [0, 0.5, 0.01],
     curtainChance: [0, 1, 0.01],
-    spanFadeRadius: [0, 6, 0.1],
-    spanFadeMs: [0, 1000, 10],
     swayAmp: [0, 0.2, 0.005],
     swayHz: [0, 2, 0.05],
     swayDepth: [0.1, 2, 0.05],

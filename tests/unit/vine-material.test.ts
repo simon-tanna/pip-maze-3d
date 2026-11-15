@@ -23,21 +23,11 @@ function patched() {
 }
 
 describe('addVineShader', () => {
-  it('declares the fade attribute and varying at #include <common>, and sets vFade after begin_vertex', () => {
-    const { vertexShader: v } = patched().shader;
-    const common = v.indexOf('#include <common>');
-    expect(v.indexOf('attribute float instanceFade')).toBeGreaterThan(common);
-    expect(v.indexOf('varying float vFade')).toBeGreaterThan(common);
-    expect(v.indexOf('vFade = instanceFade')).toBeGreaterThan(v.indexOf('#include <begin_vertex>'));
-  });
-
-  it('discards against a 4×4 ordered-dither threshold right after clipping_planes_fragment', () => {
-    const { fragmentShader: f } = patched().shader;
-    expect(f).toContain('varying float vFade');
-    expect(f).toContain('gl_FragCoord');
-    const at = f.indexOf('discard');
-    expect(at).toBeGreaterThan(f.indexOf('#include <clipping_planes_fragment>'));
-    expect(at).toBeLessThan(f.indexOf('#include <color_fragment>'));
+  it('has no fade: no discard, instanceFade or vFade in either shader', () => {
+    const { vertexShader: v, fragmentShader: f } = patched().shader;
+    expect(f).not.toContain('discard');
+    expect(v).not.toContain('instanceFade');
+    expect(f).not.toContain('vFade');
   });
 
   it('sways by depth below the origin', () => {

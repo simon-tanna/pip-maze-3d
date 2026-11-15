@@ -1,7 +1,6 @@
 /**
  * Vine spans and curtains (the vines design): instanced from `planProps` on the pinned
- * levels, seen from the chase camera, faded when Pip walks under a span (Pip stays in
- * view), no new programs at a level change, and no sway under reduced motion.
+ * levels, seen from the chase camera, no new programs at a level change, and no sway under reduced motion.
  *
  * "Seen" is decor.spec's measure: one frame with the meshes shown and one with them
  * hidden, the camera framed as if the hero stood on the placement's tile facing north, and
@@ -9,8 +8,8 @@
  */
 import type { ConsoleMessage, Page } from '@playwright/test';
 import { expect, LEVEL_0, LEVEL_1, routeMoves, test } from './fixtures/game';
-import type { GameDriver, Route } from './fixtures/game';
-import { chances, walkUnder } from './fixtures/vines';
+import type { Route } from './fixtures/game';
+import { chances } from './fixtures/vines';
 import type { VinesWindow as Win } from './fixtures/vines';
 import { planProps } from '../../src/core/decor';
 import type { PropChances } from '../../src/core/decor';
@@ -93,15 +92,6 @@ const seen = (page: Page, prefix: string, tile: { x: number; z: number } | null)
     { tile, prefix, delta: DELTA },
   );
 
-async function expectFadedAndPipSeen(game: GameDriver, index: number) {
-  const fade = await game.page.evaluate(
-    (i) => (window as unknown as Win).__game.vines.fades()[i],
-    index,
-  );
-  expect(fade).toBe(0);
-  expect(await seen(game.page, 'hero', null)).toBeGreaterThan(SEEN);
-}
-
 for (const route of [LEVEL_0, LEVEL_1]) {
   test(`level ${route.level}: every planned span and curtain is instanced`, async ({ game }) => {
     await game.boot(route);
@@ -121,7 +111,7 @@ for (const route of [LEVEL_0, LEVEL_1]) {
     const c = await chances(game.page);
     const plan = planFor(route, c);
     const start = tileToWorld(route.start.col, route.start.row);
-    // A span away from the hero (one near it is faded out).
+    // A span away from the hero, so the hero doesn't stand in the measured frame.
     const span = plan.spans.find((s) => {
       const t = tileToWorld(s.col, s.row);
       return Math.hypot(t.x - start.x, t.z - start.z) > 4;
@@ -138,11 +128,6 @@ for (const route of [LEVEL_0, LEVEL_1]) {
     expect(curtainSeen, `curtains at ${curtain.col},${curtain.row}`).toBeGreaterThan(SEEN);
   });
 }
-
-test('walking under a span fades it, and Pip stays visible', async ({ game }) => {
-  const { index } = await walkUnder(game);
-  await expectFadedAndPipSeen(game, index);
-});
 
 const programs = (page: Page) =>
   page.evaluate(() =>
@@ -189,12 +174,21 @@ test('no rig-guard violations and an unchanged program count across the level 0 
 test.describe('under reduced motion', () => {
   test.use({ reducedMotion: 'reduce' });
 
-  test('reduced motion: sway is 0, and the fade still works', async ({ game }) => {
-    const { index } = await walkUnder(game);
+  test('reduced motion: sway is 0', async ({ game }) => {
+    await game.boot(LEVEL_0);
+    await game.advance(100);
     const sway = await game.page.evaluate(
       () => (window as unknown as Win).__game.vines.motion().swayAmp,
     );
     expect(sway).toBe(0);
-    await expectFadedAndPipSeen(game, index);
   });
+});
+
+test('without reduced motion, sway is on', async ({ game }) => {
+  await game.boot(LEVEL_0);
+  await game.advance(100);
+  const sway = await game.page.evaluate(
+    () => (window as unknown as Win).__game.vines.motion().swayAmp,
+  );
+  expect(sway).toBeGreaterThan(0);
 });

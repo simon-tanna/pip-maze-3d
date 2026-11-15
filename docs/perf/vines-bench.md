@@ -210,3 +210,5 @@ Both builds enter a slow mode. Base passes 6-7 above ran at 33.93 and 19.67 ms (
 ### Verdict
 
 The gate passes on the interleaved measure: about +5% mean frame time and p95 within about 1 ms in the real walk, and 0.04-0.22 ms of GPU time per frame by fenced timing, against a limit of +10%. The +50% in the quiet re-run above is an ordering artefact and is superseded by this section. The sequential 5-pass method should not be used on this machine; ticket 20 covers making the bench interleave and adding the fenced metric.
+
+Note (2026-11-15): the span fade path was removed afterwards at the human's request. The diagnosis measured it at under 0.2 ms, so the numbers above stand.

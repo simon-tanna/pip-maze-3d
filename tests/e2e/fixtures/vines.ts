@@ -24,7 +24,6 @@ export interface VinesWindow extends DevGameWindow {
     vines: {
       group: { children: VineMesh[] };
       motion(): { swayAmp: number };
-      fades(): readonly number[];
     };
     hero: { visible: boolean };
     guard: { violations: unknown[] };
@@ -40,17 +39,16 @@ export interface VinesWindow extends DevGameWindow {
     };
     look: {
       camera: { up: number; back: number; lead: number };
-      decor: PropChances & { spanFadeMs: number };
+      decor: PropChances;
     };
   };
 }
 
-/** `look.decor`'s chances and fade time, live. */
+/** `look.decor`'s chances, live. */
 export const chances = (page: Page) =>
   page.evaluate(() => {
-    const { spanChance, curtainChance, spanFadeMs } = (window as unknown as VinesWindow).__game.look
-      .decor;
-    return { spanChance, curtainChance, spanFadeMs };
+    const { spanChance, curtainChance } = (window as unknown as VinesWindow).__game.look.decor;
+    return { spanChance, curtainChance };
   });
 
 const DIR_OF: Record<string, Dir> = {
@@ -105,19 +103,15 @@ export function firstReachableSpan(c: PropChances): UnderSpan {
   );
 }
 
-/** Boot the span's level, walk under it (hazards off as a belt to the BFS's braces), let the fade run out. */
+/** Boot the span's level, walk under it (hazards off as a belt to the BFS's braces). */
 export async function walkUnder(game: GameDriver): Promise<UnderSpan & { at: SimSnapshot }> {
   const page = game.page;
   await game.boot(LEVEL_0);
-  let c = await chances(page);
-  const under = firstReachableSpan(c);
-  if (under.route !== LEVEL_0) {
-    await game.boot(under.route);
-    c = await chances(page);
-  }
+  const under = firstReachableSpan(await chances(page));
+  if (under.route !== LEVEL_0) await game.boot(under.route);
   await game.hazardsOff(true);
   const at = await game.walk(under.moves, { frames: 'last' });
   expect(at.tile).toEqual({ col: under.span.col, row: under.span.row });
-  await game.advance(c.spanFadeMs + 50);
+  await game.advance(100);
   return { ...under, at };
 }

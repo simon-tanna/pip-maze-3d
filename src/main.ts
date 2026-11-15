@@ -264,7 +264,7 @@ async function boot(shell: Shell): Promise<void> {
     scene.environmentIntensity = look.lights.envIntensity;
     chamber.update();
     decor.update();
-    vines.update({ timeMs, hero: h.position });
+    vines.update({ timeMs });
     pickups.update(sim, timeMs);
     flames.update(sim.flames(), { timeMs, levelMs: sim.levelAt(alpha), hero: h.position }); // before the rig: the bench wins
     blades.update(sim.blades());

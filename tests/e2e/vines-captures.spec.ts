@@ -68,7 +68,7 @@ for (const route of [LEVEL_0, LEVEL_1]) {
   });
 }
 
-test('Pip under a faded span capture', async ({ game }) => {
+test('Pip under a span capture', async ({ game }) => {
   await walkUnder(game);
   await capture(game.page, 'docs/art/m1/19-level0-under-span.png', null);
 });

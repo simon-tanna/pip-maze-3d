@@ -1,21 +1,13 @@
-import {
-  Group,
-  InstancedBufferAttribute,
-  InstancedMesh,
-  Matrix4,
-  Quaternion,
-  Vector3,
-} from 'three';
+import { Group, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three';
 import type { MeshStandardMaterial } from 'three';
 import { CURTAIN_VARIANTS, SPAN_VARIANTS } from '@core/decor';
 import type { CurtainPlacement, SpanPlacement } from '@core/decor';
 import { MAP_COLS, MAP_ROWS } from '@core/generator';
 import { TILE_SIZE, tileToWorld } from '@core/grid';
-import type { WorldXZ } from '@core/grid';
 import type { Gltf } from '@assets/models';
 import { WALL_HEIGHT } from './chamber-kit';
 import { look } from './look';
-import { FADE_ATTRIBUTE, addVineShader } from './vine-material';
+import { addVineShader } from './vine-material';
 import type { VineUniforms } from './vine-material';
 
 /**
@@ -59,13 +51,11 @@ const CAPACITY = MAP_COLS * MAP_ROWS;
 
 export interface VinesView {
   readonly group: Group;
-  /** Lay out a plan. Reuses every mesh; recomputes each bounding sphere; snaps the fades. */
+  /** Lay out a plan. Reuses every mesh; recomputes each bounding sphere. */
   build(spans: readonly SpanPlacement[], curtains: readonly CurtainPlacement[]): void;
-  /** Per frame: sway time, fades toward Pip, live look values (re-lays matrices when a layout key changes). */
-  update(frame: { timeMs: number; hero: WorldXZ }): void;
+  /** Per frame: sway time and live look values (re-lays matrices when a layout key changes). */
+  update(frame: { timeMs: number }): void;
   motion(): { swayAmp: number };
-  /** Each span's fade, in plan order. */
-  fades(): readonly number[];
 }
 
 type DecorLook = typeof look.decor;
@@ -106,10 +96,9 @@ export function curtainMatrix(c: CurtainPlacement, out: Matrix4): Matrix4 {
   return out.compose(pos, q, scale);
 }
 
-/** One variant's part meshes, sharing one fade attribute and one slot order. */
+/** One variant's part meshes, sharing one slot order. */
 interface Variant {
   meshes: InstancedMesh[];
-  fade: InstancedBufferAttribute;
   count: number;
 }
 
@@ -135,11 +124,9 @@ export function createVinesView(kit: Gltf, opts: { reducedMotion: () => boolean 
     swayDepth: { value: look.decor.swayDepth },
   };
   const variant = (names: string[]): Variant => {
-    const fade = new InstancedBufferAttribute(new Float32Array(CAPACITY), 1);
     const meshes = names.map((name) => {
       const node = kit.getNode(name);
       const geometry = node.geometry.clone();
-      geometry.setAttribute(FADE_ATTRIBUTE, fade);
       const material = node.material.clone() as MeshStandardMaterial;
       addVineShader(material, uniforms);
       const mesh = new InstancedMesh(geometry, material, CAPACITY);
@@ -150,7 +137,7 @@ export function createVinesView(kit: Gltf, opts: { reducedMotion: () => boolean 
       group.add(mesh);
       return mesh;
     });
-    return { meshes, fade, count: 0 };
+    return { meshes, count: 0 };
   };
   const ids = (n: number) => Array.from({ length: n }, (_, i) => i);
   const spanVariants = ids(SPAN_VARIANTS).map((v) =>
@@ -159,18 +146,11 @@ export function createVinesView(kit: Gltf, opts: { reducedMotion: () => boolean 
   const curtainVariants = ids(CURTAIN_VARIANTS).map((v) =>
     variant(CURTAIN_PARTS.map((p) => curtainNode(v, p))),
   );
-  // The patched shader discards at fade 0, so curtains (which never fade) sit at 1.
-  for (const c of curtainVariants) c.fade.array.fill(1);
 
   const m = new Matrix4();
   /** The current plan, each placement with its variant and slot (every part shares the slot). */
   let spans: Placed<SpanPlacement>[] = [];
   let curtains: Placed<CurtainPlacement>[] = [];
-  /** Each span's fade, in plan order (mirrored into its variant's attribute). */
-  let fades: number[] = [];
-  let snap = true;
-  let lastMs = 0;
-  let lastHero: WorldXZ | null = null;
   /** The look values of the last layout. */
   const laidOut = { ...look.decor };
 
@@ -181,10 +161,6 @@ export function createVinesView(kit: Gltf, opts: { reducedMotion: () => boolean 
       if (variant.count >= CAPACITY) throw new Error(`vines: plan exceeds ${CAPACITY}`);
       return { p, variant, slot: variant.count++ };
     });
-  const setFade = ({ variant, slot }: Placed<SpanPlacement>, f: number) => {
-    variant.fade.array[slot] = f;
-    variant.fade.needsUpdate = true;
-  };
   const layOut = () => {
     Object.assign(laidOut, look.decor);
     for (const { p, variant, slot } of spans) {
@@ -211,38 +187,16 @@ export function createVinesView(kit: Gltf, opts: { reducedMotion: () => boolean 
       for (const v of [...spanVariants, ...curtainVariants]) v.count = 0;
       spans = place(nextSpans, spanVariants);
       curtains = place(nextCurtains, curtainVariants);
-      fades = spans.map(() => 1);
-      for (const placed of spans) setFade(placed, 1); // the first update snaps each to its target
-      snap = true;
       layOut();
     },
-    update({ timeMs, hero }) {
+    update({ timeMs }) {
       const D = look.decor;
       if (layoutChanged()) layOut();
-      const jumped =
-        lastHero !== null && Math.hypot(hero.x - lastHero.x, hero.z - lastHero.z) > TILE_SIZE;
-      // Sim time standing still or going back moves nothing; a snap jumps to the target.
-      const step =
-        snap || jumped || D.spanFadeMs <= 0
-          ? Infinity
-          : Math.max(0, timeMs - lastMs) / D.spanFadeMs;
-      lastMs = timeMs;
-      lastHero = { x: hero.x, z: hero.z };
-      snap = false;
-      fades = spans.map((placed, i) => {
-        const { x, z } = tileToWorld(placed.p.col, placed.p.row);
-        const target = Math.hypot(hero.x - x, hero.z - z) <= D.spanFadeRadius ? 0 : 1;
-        const from = fades[i] ?? 1;
-        const next = from < target ? Math.min(target, from + step) : Math.max(target, from - step);
-        if (next !== from) setFade(placed, next);
-        return next;
-      });
       uniforms.swayTime.value = timeMs / 1000;
       uniforms.swayAmp.value = opts.reducedMotion() ? 0 : D.swayAmp;
       uniforms.swayHz.value = D.swayHz;
       uniforms.swayDepth.value = D.swayDepth;
     },
     motion: () => ({ swayAmp: uniforms.swayAmp.value }),
-    fades: () => fades,
   };
 }
