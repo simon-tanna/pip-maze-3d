@@ -100,3 +100,47 @@ them, the baseline capped run had no such pass, and the uncapped passes of both 
 swing the same way (over33 52–260). A quiet-machine re-run would settle whether the
 vines add any capped-mode risk; the uncapped mean, which tracks the work per frame, is
 unchanged.
+
+### Quiet re-run (decides the gate)
+
+Same pair again, back to back, each run started only once the 1-minute load average was
+under 3.0 (load at start, 1/5/15 min: baseline uncapped 2.68/3.18/4.54, baseline capped
+2.89/3.17/4.26, vines uncapped 2.74/3.20/4.10, vines capped 2.98/3.14/3.83). Same
+baseline worktree recipe (`2abd548`, `bench.spec.ts` and `playwright.config.ts` copied
+in), same GPU, 5 passes each. The e2e suite was not run first.
+
+Medians:
+
+| Run      | Build    | frames | meanMs | p95Ms | worstMs | over33 |
+| -------- | -------- | -----: | -----: | ----: | ------: | -----: |
+| uncapped | baseline |   1698 |  13.89 |  17.3 |   144.2 |     19 |
+| uncapped | vines    |   1109 |  20.90 |  37.6 |    55.3 |    170 |
+| capped   | baseline |   1370 |  16.67 |  16.8 |    16.8 |      0 |
+| capped   | vines    |   1370 |  16.67 |  16.7 |    16.8 |      0 |
+
+Per pass (meanMs / p95Ms / worstMs / over33):
+
+| Run      | Build    | Pass 1                    | Pass 2                    | Pass 3                    | Pass 4                    | Pass 5                     |
+| -------- | -------- | ------------------------- | ------------------------- | ------------------------- | ------------------------- | -------------------------- |
+| uncapped | baseline | 12.24 / 14.9 / 32.5 / 0   | 12.72 / 14.7 / 943.4 / 2  | 13.89 / 17.3 / 935.4 / 19 | 23.73 / 43.6 / 86.6 / 225 | 49.80 / 95.7 / 144.2 / 354 |
+| uncapped | vines    | 21.29 / 37.7 / 69.0 / 146 | 19.32 / 37.0 / 55.3 / 277 | 19.35 / 36.8 / 55.5 / 250 | 20.90 / 37.6 / 55.0 / 170 | 22.65 / 37.8 / 53.6 / 95   |
+| capped   | baseline | 16.67 / 16.8 / 16.8 / 0   | 16.67 / 16.8 / 16.8 / 0   | 16.67 / 16.8 / 16.8 / 0   | 17.26 / 16.8 / 33.4 / 47  | 24.22 / 33.4 / 50.1 / 420  |
+| capped   | vines    | 16.67 / 16.7 / 16.8 / 0   | 16.67 / 16.7 / 16.8 / 0   | 16.67 / 16.7 / 16.8 / 0   | 18.27 / 33.3 / 33.5 / 121 | 19.83 / 33.4 / 33.4 / 220  |
+
+Capped over33 per pass: baseline 0, 0, 0, 47, 420; vines 0, 0, 0, 121, 220.
+
+Gate (medians):
+
+- Uncapped mean 20.90 vs 13.89 (+50 %, limit +10 %): MISS.
+- Uncapped p95 37.6 vs 17.3 (+117 %, limit +10 %): MISS.
+- Capped p95 16.7 ms (limit 17.0): pass.
+- Capped median over33 0 vs 0: pass.
+
+Reading: the uncapped miss is real in the first three passes, before any slowdown: the
+baseline runs at 12.2-13.9 ms mean and 14.7-17.3 ms p95, vines at 19.3-21.3 ms and
+36.8-37.7 ms (about 7 ms more per frame, with peak triangles up from 381k to 488k). Both
+builds degrade in passes 4 and 5 (the baseline's uncapped pass 5 is 49.8 ms mean), which
+looks like the machine slowing over a session, not the build. Passes 4 and 5 of the capped
+vines run hit the 33 ms cadence, and so did the baseline's (pass 4 partly, pass 5 fully),
+so the cadence drop is not specific to the vines. The first run's section above is kept;
+this run decides the gate, and it fails on the uncapped mean and p95.
