@@ -179,4 +179,5 @@ Tickets live in [`issues/`](issues/). There are two phases: a **greybox spine** 
 | 15  | [Death, respawn and FX feel](issues/15-death-and-fx.md)                              | 08, 10, 11 | M    |
 | 16  | [Decor (cuttable)](issues/16-decor.md)                                               | 09         | S    |
 | 18  | [Moss and vines you can see](issues/18-moss-and-vines.md) (subtask of 16)            | 16         | S    |
+| 19  | [Vine spans and curtains](issues/19-vine-spans.md) (subtask of 16)                   | 18         | M    |
 | 17  | [Acceptance](issues/17-acceptance.md)                                                | all        | S    |
