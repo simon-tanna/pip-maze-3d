@@ -5,19 +5,23 @@ new headless mode), 1920×1080 at device scale 1. Each pass boots `?seed=42&leve
 unpaused, resets `__game.stats` once level 0 plays, and walks the e2e routes of levels 0
 and 1 in real time (keys held on the wall clock, hazards ignoring the hero, the level
 transition and the key hit-stops included). It records `__game.stats.summary()` and the
-peak triangles of one render call (the scene pass with its shadow maps). Three passes; the
-`[bench]` line is the median of each field.
+peak triangles of one render call (the scene pass with its shadow maps). `BENCH_PASSES`
+passes (default 3), each a fresh boot; the `[bench]` line is the median of each field, and
+its `passes` field says how many.
 
 ```sh
 BENCH=1 DEV_PORT=5199 pnpm exec playwright test --project=gpu                  # uncapped
 BENCH=1 BENCH_CAPPED=1 DEV_PORT=5199 pnpm exec playwright test --project=gpu   # capped
+BENCH=1 BENCH_PASSES=5 DEV_PORT=5199 pnpm exec playwright test --project=gpu   # 5 passes
 ```
 
 Uncapped adds `--disable-gpu-vsync --disable-frame-rate-limit`, so frame time is the work
 per frame. Capped keeps the display's 60 Hz limit, as a player sees it.
 
-**Gate (Task 6):** with the vines rendering, uncapped median mean and p95 within 10% of the
-baseline below, and capped p95 ≤ 16.7 ms.
+**Gate (Task 6):** 5 passes (`BENCH_PASSES=5`), with the no-vines baseline re-measured in
+the same session, compared on medians. With the vines rendering: uncapped mean and p95
+within 10% of that baseline; capped p95 ≤ 17.0 ms (one vsync step of tolerance) and capped
+`over33` no higher than the baseline's.
 
 ## Baseline (no vines)
 
@@ -48,5 +52,6 @@ Notes:
 
 - `worstMs` has an occasional single ~800 ms frame (1 pass in 3, twice in the repeat), a
   one-off hitch, not a trend. It isn't gated; read `over33` with it.
-- Capped frames are vsync-quantised: p95 sits on 16.7–16.8 ms, so the capped gate is
-  at the edge of the quantisation even without vines.
+- Capped frames are vsync-quantised: p95 sits on 16.7–16.8 ms even without vines, so a
+  16.7 ms gate could fail on quantisation alone. The 17.0 ms gate allows that one step;
+  a real miss shows as a p95 near 33 ms and a rising `over33`.

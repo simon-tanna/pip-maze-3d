@@ -13,7 +13,8 @@
  * key's hit-stop are waited out, and stay in the recorded frames.
  *
  * Records `__game.stats.summary()` and the peak `renderer.info.render.triangles` of any
- * single render call (the scene pass, shadow maps included), over 3 passes, then prints
+ * single render call (the scene pass, shadow maps included), over `BENCH_PASSES` passes
+ * (default 3; each a fresh boot), then prints
  * one `[bench] {...}` line with the median of each field. Results: docs/perf/vines-bench.md.
  */
 import { expect, test } from '@playwright/test';
@@ -22,7 +23,8 @@ import type { FrameSummary } from '../../src/render/frame-stats';
 import type { DevGameWindow, Move } from './fixtures/game';
 import { BOOT_TIMEOUT, LEVEL_0, LEVEL_1, routeMoves } from './fixtures/game';
 
-const PASSES = 3;
+/** Passes per run: `BENCH_PASSES` (default 3). */
+const PASSES = Number(process.env['BENCH_PASSES'] ?? 3);
 
 interface BenchWindow extends DevGameWindow {
   __game: DevGameWindow['__game'] & {
@@ -145,6 +147,9 @@ function median(values: number[]): number {
 }
 
 test('frame time over levels 0 and 1, real time on a real GPU', async ({ page }) => {
+  if (!Number.isInteger(PASSES) || PASSES < 1) {
+    throw new Error(`BENCH_PASSES must be a positive integer (got ${process.env['BENCH_PASSES']})`);
+  }
   test.setTimeout(PASSES * 120_000);
   const capped = process.env['BENCH_CAPPED'] === '1';
 
