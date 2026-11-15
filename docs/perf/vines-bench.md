@@ -144,3 +144,69 @@ looks like the machine slowing over a session, not the build. Passes 4 and 5 of 
 vines run hit the 33 ms cadence, and so did the baseline's (pass 4 partly, pass 5 fully),
 so the cadence drop is not specific to the vines. The first run's section above is kept;
 this run decides the gate, and it fails on the uncapped mean and p95.
+
+## Diagnosis and verdict
+
+The quiet re-run's miss was the machine, not the vines. This section records the diagnosis (full notes in the session's `perf-diagnosis.md`) and the verdict. The sections above are kept as they were.
+
+**The sequential method is unreliable on this machine.** The gate compares two sequential 5-pass runs. This is a fanless MacBook Air 15" M3 (ANGLE Metal, 1920x1080, DPR 1), and its throughput drifts by 1.3-9x within minutes. The baseline's own passes 4-5 above went to 23.7 and 49.8 ms mean immediately before the vines run started, so every vines pass ran in that slow state. A sequential comparison measures the order of the runs, not the build.
+
+### Fenced GPU timing
+
+Boot, park the hero at (3,1) on level 0, pause the sim, stop the rAF loop. For each toggle: 3 warm renders, `readPixels` (waits for the GPU), 20 back-to-back `composer.render()` calls, `readPixels` again. Toggles are interleaved A B ... B A over 8 reps; medians; noise about +-0.1 ms. (`EXT_disjoint_timer_query` reports about 22.6 ms for a 10 ms frame under ANGLE Metal, so it is not used.)
+
+| Toggle                                 |                    ms |         Delta vs on |
+| -------------------------------------- | --------------------: | ------------------: |
+| on (vines as shipped)                  |                 10.41 |                   - |
+| on (repeat)                            |                 10.50 |               +0.09 |
+| vines hidden (`group.visible = false`) |                 10.37 |               -0.04 |
+| plain material (no `onBeforeCompile`)  |                 10.38 |               -0.03 |
+| discard removed, sway kept             |                 10.48 |               +0.07 |
+| sway removed, discard kept             |                 10.48 |               +0.07 |
+| `FrontSide` instead of `DoubleSide`    |                 10.52 |               +0.11 |
+| plain + `FrontSide`                    |                 10.37 |               -0.04 |
+| span fades at 0.5 (dither active)      |                 10.40 |               -0.01 |
+| no curtains                            |                 10.48 |               +0.07 |
+| no spans                               |                 10.45 |               +0.04 |
+| no leaf / no bark / no drip            | 10.40 / 10.38 / 10.41 | 0.00 / -0.03 / 0.00 |
+| bloom off                              |                  7.16 |               -3.25 |
+| bloom off + vines hidden               |                  7.09 |               -3.32 |
+| shadow map off (`autoUpdate = false`)  |                  9.50 |               -0.91 |
+| shadow map off + vines hidden          |                  9.34 |               -1.07 |
+
+At (3,6), the corridor south of the start, with more vines in view:
+
+| Toggle                         |            ms |         Delta |
+| ------------------------------ | ------------: | ------------: |
+| on                             |         10.70 |             - |
+| hidden                         |         10.48 |         -0.22 |
+| plain                          |         10.68 |         -0.02 |
+| no curtains / no spans         | 10.66 / 10.60 | -0.04 / -0.11 |
+| bloom off / bloom off + hidden |   7.41 / 7.23 | -3.30 / -3.48 |
+
+With every scene child except the vines and lights hidden, the empty scene plus post chain takes 8.66 ms and adding the vines makes it 8.93 ms (+0.26). The vines cost 0.04-0.22 ms per frame in the full scene (0.26 ms isolated). No single factor (shader patch, discard, `DoubleSide`, sway, part, kind) exceeds 0.2 ms. The vines draw in the main pass only (`castShadow = false`).
+
+### Interleaved real-walk results
+
+Levels 0-1 in real time, uncapped, with the vines build and a scratch export of the baseline `2abd548` alternated pass by pass (ABBA in one browser, mean / p95 ms):
+
+| Pass | Build |  mean |  p95 | over33 |
+| ---: | ----- | ----: | ---: | -----: |
+|    1 | vines | 10.86 | 12.4 |      1 |
+|    2 | base  | 10.33 | 12.0 |      0 |
+|    3 | base  | 10.92 | 12.4 |      1 |
+|    4 | vines | 14.98 | 28.9 |     46 |
+|    5 | vines | 35.39 | 62.9 |    365 |
+|    6 | base  | 33.93 | 67.8 |    265 |
+|    7 | base  | 19.67 | 36.1 |    157 |
+|    8 | vines | 15.40 | 32.0 |     51 |
+
+In the healthy passes the vines build runs at 10.75-11.51 ms (p95 12.0-13.2) and the baseline at 10.33-10.92 ms (p95 12.0-12.9): +0.3 to +1.1 ms, about +5% mean, with p95 within about 1 ms. A fresh-browser-per-pass run alternating the builds agrees (vines 10.75, 11.51; base 10.42, 10.38, 10.59 in the healthy passes).
+
+### Slow-mode evidence
+
+Both builds enter a slow mode. Base passes 6-7 above ran at 33.93 and 19.67 ms (p95 67.8 and 36.1), and a fresh-browser baseline pass ran at 14.24 ms (p95 29.1), while vines passes 4-5 and 8 were slow too and a fresh-browser vines pass hit 90.53 ms (p95 170). In it the frame times turn multimodal (clusters near 16, 25-31 and 33+ ms) and p95 roughly doubles. It comes and goes within minutes and is not explained by load average (under 3.5 at each start), GPU contention (idle device utilisation 0-4% between runs) or a browser leak (fresh browsers enter it too). The cause is thermal or power-state throttling of a fanless machine under sustained uncapped GPU load. That is inferred, not proven: `pmset -g therm` records nothing and `powermetrics` needs sudo.
+
+### Verdict
+
+The gate passes on the interleaved measure: about +5% mean frame time and p95 within about 1 ms in the real walk, and 0.04-0.22 ms of GPU time per frame by fenced timing, against a limit of +10%. The +50% in the quiet re-run above is an ordering artefact and is superseded by this section. The sequential 5-pass method should not be used on this machine; ticket 20 covers making the bench interleave and adding the fenced metric.
