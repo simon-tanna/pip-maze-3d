@@ -29,6 +29,7 @@ import { look } from '@render/look';
 import { LIGHT, P, color } from '@render/palette';
 import { createRenderer } from '@render/renderer';
 import { createRigGuard } from '@render/rig-guard';
+import { createVinesView, VINES_MODEL } from '@render/vines';
 import { createDamageFlash } from '@ui/damage-flash';
 import { createHud } from '@ui/hud';
 import { createIris } from '@ui/iris';
@@ -154,13 +155,14 @@ async function boot(shell: Shell): Promise<void> {
   const run = resolveRun(new URLSearchParams(location.search), drawSeed);
   for (const warning of run.warnings) console.warn(`[run] ${warning}`);
   logRun(run);
-  const [kit, bladeKit, flameKit, pip, gold, props] = await Promise.all([
+  const [kit, bladeKit, flameKit, pip, gold, props, vinesKit] = await Promise.all([
     loadGltf(CHAMBER_KIT),
     loadGltf(BLADE_MODEL),
     loadGltf(FLAME_MODEL),
     loadCharacter(HERO_MODEL),
     loadGltf(PICKUPS_MODEL),
     loadGltf(DECOR_MODEL),
+    loadGltf(VINES_MODEL),
   ]);
   screens.hide(); // the iris stays shut until the first chamber is built
 
@@ -177,6 +179,8 @@ async function boot(shell: Shell): Promise<void> {
   scene.add(chamber.group);
   const decor = createDecorView(props);
   scene.add(decor.group);
+  const vines = createVinesView(vinesKit, { reducedMotion: () => reducedMotion.matches });
+  scene.add(vines.group);
   const pickups = createPickupsView(gold, { reducedMotion: () => reducedMotion.matches });
   scene.add(pickups.group);
   const flames = createFlamesView(flameKit, { truth: import.meta.env.DEV, pools: rig.pools });
@@ -227,7 +231,11 @@ async function boot(shell: Shell): Promise<void> {
     },
   });
   levels.add({
-    build: ({ level, seed }) => decor.build(planProps(level, seed, look.decor.vineChance)),
+    build({ level, seed }) {
+      const p = planProps(level, seed, look.decor);
+      decor.build(p.decor);
+      vines.build(p.spans, p.curtains);
+    },
   }); // counts only
   levels.add({
     build: ({ level, seed }) => pickups.build(level, seed),
@@ -256,6 +264,7 @@ async function boot(shell: Shell): Promise<void> {
     scene.environmentIntensity = look.lights.envIntensity;
     chamber.update();
     decor.update();
+    vines.update({ timeMs, hero: h.position });
     pickups.update(sim, timeMs);
     flames.update(sim.flames(), { timeMs, levelMs: sim.levelAt(alpha), hero: h.position }); // before the rig: the bench wins
     blades.update(sim.blades());
@@ -356,6 +365,7 @@ async function boot(shell: Shell): Promise<void> {
         },
         chamber,
         decor: decor.group,
+        vines,
         pickups: pickups.group,
         pickupsView: pickups,
         flames,

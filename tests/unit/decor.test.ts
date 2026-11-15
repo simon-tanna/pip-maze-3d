@@ -195,13 +195,16 @@ describe('planVines', () => {
 });
 
 describe('planProps', () => {
-  it('is planDecor then planVines, from one shared avoid set', () => {
+  it('is planDecor then planVines, and planSpans then planCurtains, at the chances given', () => {
+    const chances = { vineChance: 0.3, spanChance: 0.2, curtainChance: 0.4 };
     for (const seed of SEEDS.slice(0, 12)) {
       const level = generateLevel(1 + (seed % 5), seed);
-      expect(planProps(level, seed, 0.3)).toEqual([
-        ...planDecor(level, seed),
-        ...planVines(level, seed, 0.3),
-      ]);
+      const spans = planSpans(level, seed, 0.2);
+      expect(planProps(level, seed, chances)).toEqual({
+        decor: [...planDecor(level, seed), ...planVines(level, seed, 0.3)],
+        spans,
+        curtains: planCurtains(level, seed, 0.4, spanAvoid(level), spans),
+      });
     }
   });
 

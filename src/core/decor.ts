@@ -130,15 +130,6 @@ export function planVines(
   return out;
 }
 
-/** A level's whole prop plan: `planDecor` then `planVines`, sharing one `decorAvoid` set. */
-export function planProps(level: Level, seed: number, vineChance = VINE_CHANCE): DecorPlacement[] {
-  const avoid = decorAvoid(level);
-  return [
-    ...planDecor(level, seed, DECOR_CHANCE, avoid),
-    ...planVines(level, seed, vineChance, avoid),
-  ];
-}
-
 export const SPAN_VARIANTS = 4;
 export const CURTAIN_VARIANTS = 4;
 
@@ -255,4 +246,31 @@ export function planCurtains(
     }
   }
   return out;
+}
+
+/** The chances `planProps` rolls with (`look.decor` satisfies it). */
+export interface PropChances {
+  vineChance: number;
+  spanChance: number;
+  curtainChance: number;
+}
+
+/**
+ * A level's whole prop plan: `planDecor` then `planVines`, sharing one `decorAvoid` set,
+ * and `planSpans` then `planCurtains` (fed the spans), sharing one `spanAvoid` set.
+ */
+export function planProps(
+  level: Level,
+  seed: number,
+  chances: PropChances,
+): { decor: DecorPlacement[]; spans: SpanPlacement[]; curtains: CurtainPlacement[] } {
+  const avoid = decorAvoid(level);
+  const decor = [
+    ...planDecor(level, seed, DECOR_CHANCE, avoid),
+    ...planVines(level, seed, chances.vineChance, avoid),
+  ];
+  const clear = spanAvoid(level);
+  const spans = planSpans(level, seed, chances.spanChance, clear);
+  const curtains = planCurtains(level, seed, chances.curtainChance, clear, spans);
+  return { decor, spans, curtains };
 }

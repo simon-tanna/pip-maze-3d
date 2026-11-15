@@ -12,7 +12,7 @@
  */
 import { expect, LEVEL_0, LEVEL_1, test } from './fixtures/game';
 import type { DevGameWindow, Route } from './fixtures/game';
-import { PROP_KINDS, planDecor, planVines } from '../../src/core/decor';
+import { CURTAIN_CHANCE, planProps, PROP_KINDS, SPAN_CHANCE } from '../../src/core/decor';
 import type { DecorPlacement } from '../../src/core/decor';
 import { generateLevel } from '../../src/core/generator';
 import { TILE_SIZE, tileToWorld } from '../../src/core/grid';
@@ -27,6 +27,7 @@ interface Win extends DevGameWindow {
         instanceMatrix: { array: ArrayLike<number> };
       }[];
     };
+    vines: { group: { visible: boolean } };
     guard: { violations: unknown[] };
     composer: { render(): void };
     renderer: { domElement: HTMLCanvasElement };
@@ -53,10 +54,12 @@ const DELTA = 30;
  */
 const SEEN = 150;
 
-const plans = (route: Route, vineChance: number) => {
-  const level = generateLevel(route.level, route.seed);
-  return [...planDecor(level, route.seed), ...planVines(level, route.seed, vineChance)];
-};
+const plans = (route: Route, vineChance: number) =>
+  planProps(generateLevel(route.level, route.seed), route.seed, {
+    vineChance,
+    spanChance: SPAN_CHANCE,
+    curtainChance: CURTAIN_CHANCE,
+  }).decor;
 
 for (const route of [LEVEL_0, LEVEL_1]) {
   test(`level ${route.level}: every planned prop is instanced, moss and vines on the north wall`, async ({
@@ -139,10 +142,14 @@ for (const route of [LEVEL_0, LEVEL_1]) {
           };
           const mesh = g.decor.children.find((m) => m.name === `decor_${kind}`);
           if (!mesh) throw new Error(`no decor_${kind}`);
+          // The props alone: a curtain can hang on the same face as a ticket-18 vine
+          // (level 0's at 12,1) and cover it. Task 6 retires that vine.
+          g.vines.group.visible = false;
           const shown = shot();
           mesh.visible = false;
           const hidden = shot();
           mesh.visible = true;
+          g.vines.group.visible = true;
           let n = 0;
           for (let i = 0; i < shown.length; i += 4) {
             const d =
