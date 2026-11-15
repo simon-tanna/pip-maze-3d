@@ -48,9 +48,9 @@ export interface VinesWindow extends DevGameWindow {
 /** `look.decor`'s chances and fade time, live. */
 export const chances = (page: Page) =>
   page.evaluate(() => {
-    const { vineChance, spanChance, curtainChance, spanFadeMs } = (window as unknown as VinesWindow)
-      .__game.look.decor;
-    return { vineChance, spanChance, curtainChance, spanFadeMs };
+    const { spanChance, curtainChance, spanFadeMs } = (window as unknown as VinesWindow).__game.look
+      .decor;
+    return { spanChance, curtainChance, spanFadeMs };
   });
 
 const DIR_OF: Record<string, Dir> = {

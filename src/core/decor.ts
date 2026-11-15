@@ -21,15 +21,12 @@ export const SPAN_STREAM = 2500;
 export const DECOR_KINDS = ['bones', 'rubble', 'moss', 'pot'] as const;
 export type DecorKind = (typeof DECOR_KINDS)[number];
 
-/** Every prop the view instances: v2's kinds, then the vines (ticket 18, not a v2 port). */
-export const PROP_KINDS = [...DECOR_KINDS, 'vine'] as const;
-export type PropKind = (typeof PROP_KINDS)[number];
+/** Every prop the decor view instances: v2's kinds (vines are spans and curtains, ticket 19). */
+export const PROP_KINDS = DECOR_KINDS;
+export type PropKind = DecorKind;
 
 /** v2's `DECOR_CHANCE`: the share of eligible tiles that get a prop. */
 export const DECOR_CHANCE = 0.12;
-
-/** The default share of wall-north floor tiles that get a vine (`look.decor.vineChance`). */
-export const VINE_CHANCE = 0.18;
 
 /** The wall a prop hugs. v2 only dresses tiles with a wall north, west or east. */
 export type DecorSide = 'n' | 'e' | 'w';
@@ -41,7 +38,7 @@ export interface DecorPlacement {
   side: DecorSide;
   /** Where along the wall the prop sits, in [0, 1) (render maps it to an offset). */
   shift: number;
-  /** A jitter in [0, 1): a floor prop's yaw, a vine's length (render maps it). */
+  /** A jitter in [0, 1): a floor prop's yaw, (render maps it). */
   turn: number;
 }
 
@@ -98,33 +95,6 @@ export function planDecor(
       const kind = kinds[Math.floor(rng() * kinds.length)] ?? 'bones';
       const side: DecorSide = wallN ? 'n' : wallW ? 'w' : 'e';
       out.push({ col, row, kind, side, shift: rng(), turn: rng() });
-    }
-  }
-  return out;
-}
-
-/**
- * Vines (ticket 18, not a v2 port) hanging from the cap of a wall to the north, over any
- * plain floor tile, never on a tile in `avoid` (default `decorAvoid(level)`). Their rng is
- * `tileRng(seed, col + 1500, row + 1500)` (`CURTAIN_STREAM`), a per-tile stream of their own, so they never
- * touch v2's draws (or the generator's): a vine may share its tile with moss or any other
- * prop, or have it to itself. Same level, seed and chance, same vines.
- */
-export function planVines(
-  level: Level,
-  seed: number,
-  chance = VINE_CHANCE,
-  avoid: ReadonlySet<string> = decorAvoid(level),
-): DecorPlacement[] {
-  const { map } = level;
-  const out: DecorPlacement[] = [];
-  for (let row = 0; row < map.length; row++) {
-    const cells = map[row] ?? [];
-    for (let col = 0; col < cells.length; col++) {
-      if (cells[col] !== 0 || isOpen(map, col, row - 1) || avoid.has(tileKey(col, row))) continue;
-      const rng = tileRng(seed, col + CURTAIN_STREAM, row + CURTAIN_STREAM);
-      if (rng() >= chance) continue;
-      out.push({ col, row, kind: 'vine', side: 'n', shift: rng(), turn: rng() });
     }
   }
   return out;
@@ -250,13 +220,12 @@ export function planCurtains(
 
 /** The chances `planProps` rolls with (`look.decor` satisfies it). */
 export interface PropChances {
-  vineChance: number;
   spanChance: number;
   curtainChance: number;
 }
 
 /**
- * A level's whole prop plan: `planDecor` then `planVines`, sharing one `decorAvoid` set,
+ * A level's whole prop plan: `planDecor` (with its `decorAvoid` set),
  * and `planSpans` then `planCurtains` (fed the spans), sharing one `spanAvoid` set.
  */
 export function planProps(
@@ -265,10 +234,7 @@ export function planProps(
   chances: PropChances,
 ): { decor: DecorPlacement[]; spans: SpanPlacement[]; curtains: CurtainPlacement[] } {
   const avoid = decorAvoid(level);
-  const decor = [
-    ...planDecor(level, seed, DECOR_CHANCE, avoid),
-    ...planVines(level, seed, chances.vineChance, avoid),
-  ];
+  const decor = planDecor(level, seed, DECOR_CHANCE, avoid);
   const clear = spanAvoid(level);
   const spans = planSpans(level, seed, chances.spanChance, clear);
   const curtains = planCurtains(level, seed, chances.curtainChance, clear, spans);

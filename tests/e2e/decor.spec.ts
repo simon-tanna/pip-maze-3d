@@ -1,6 +1,6 @@
 /**
- * Tickets 16 and 18: decor is instanced from `planDecor` and `planVines`, per kind, on the
- * pinned levels, and the moss and vines on the wall can be seen from the game camera.
+ * Tickets 16 and 18: decor is instanced from `planDecor`, per kind, on the
+ * pinned levels, and the moss on the wall can be seen from the game camera.
  * That a level change rebuilds it without new programs is chest-transition's program-key
  * check (the decor view is in the scene for it).
  *
@@ -27,7 +27,6 @@ interface Win extends DevGameWindow {
         instanceMatrix: { array: ArrayLike<number> };
       }[];
     };
-    vines: { group: { visible: boolean } };
     guard: { violations: unknown[] };
     composer: { render(): void };
     renderer: { domElement: HTMLCanvasElement };
@@ -38,7 +37,7 @@ interface Win extends DevGameWindow {
     };
     look: {
       camera: { up: number; back: number; lead: number };
-      decor: { vineChance: number; mossOffset: number };
+      decor: { mossOffset: number };
     };
   };
 }
@@ -49,29 +48,27 @@ test.use({ viewport: { width: 640, height: 400 } });
 const DELTA = 30;
 /**
  * Changed pixels a wall prop must make at 640 × 400 (the chase camera is ~17 m away, so a
- * whole south face is ~25 px tall). Ticket 18's moss makes ~370–400 and its vines ~180–380;
+ * whole south face is ~25 px tall). Ticket 18's moss makes ~370–400;
  * its moss in ticket 16's MOSS colour makes under 80, and ticket 16's smaller patch less.
  */
 const SEEN = 150;
 
-const plans = (route: Route, vineChance: number) =>
+const plans = (route: Route) =>
   planProps(generateLevel(route.level, route.seed), route.seed, {
-    vineChance,
     spanChance: SPAN_CHANCE,
     curtainChance: CURTAIN_CHANCE,
   }).decor;
 
 for (const route of [LEVEL_0, LEVEL_1]) {
-  test(`level ${route.level}: every planned prop is instanced, moss and vines on the north wall`, async ({
+  test(`level ${route.level}: every planned prop is instanced, moss on the north wall`, async ({
     game,
   }) => {
     await game.boot(route);
     await game.advance(100);
-    const { meshes, violations, vineChance, mossOffset } = await game.page.evaluate(() => {
+    const { meshes, violations, mossOffset } = await game.page.evaluate(() => {
       const g = (window as unknown as Win).__game;
       return {
         violations: g.guard.violations.length,
-        vineChance: g.look.decor.vineChance,
         mossOffset: g.look.decor.mossOffset,
         meshes: g.decor.children.map((m) => ({
           name: m.name,
@@ -85,11 +82,9 @@ for (const route of [LEVEL_0, LEVEL_1]) {
       };
     });
     expect(violations).toBe(0);
-    const plan = plans(route, vineChance);
+    const plan = plans(route);
     expect(plan.length).toBeGreaterThan(10);
-    for (const kind of ['moss', 'vine'] as const) {
-      expect(plan.filter((d) => d.kind === kind).length, kind).toBeGreaterThan(0);
-    }
+    expect(plan.filter((d) => d.kind === 'moss').length).toBeGreaterThan(0);
     for (const kind of PROP_KINDS) {
       const mesh = meshes.find((m) => m.name === `decor_${kind}`);
       const planned = plan.filter((d) => d.kind === kind);
@@ -101,24 +96,15 @@ for (const route of [LEVEL_0, LEVEL_1]) {
         expect(Math.abs(at.x - tile.x), `${kind} ${d.col},${d.row}`).toBeLessThanOrEqual(1);
         expect(Math.abs(at.z - tile.z), `${kind} ${d.col},${d.row}`).toBeLessThanOrEqual(1);
         if (kind === 'moss') expect(at.z).toBeCloseTo(tile.z - TILE_SIZE / 2 + mossOffset);
-        if (kind === 'vine') {
-          expect(at.z).toBeCloseTo(tile.z - TILE_SIZE / 2);
-          expect(at.y).toBeGreaterThan(2); // hung from the cap
-        }
       });
     }
   });
 
-  test(`level ${route.level}: moss and vines can be seen from the chase camera`, async ({
-    game,
-  }) => {
+  test(`level ${route.level}: moss can be seen from the chase camera`, async ({ game }) => {
     await game.boot(route);
     await game.advance(100);
-    const vineChance = await game.page.evaluate(
-      () => (window as unknown as Win).__game.look.decor.vineChance,
-    );
-    const plan = plans(route, vineChance);
-    for (const kind of ['moss', 'vine'] as const) {
+    const plan = plans(route);
+    for (const kind of ['moss'] as const) {
       const d = plan.find((p) => p.kind === kind) as DecorPlacement;
       const tile = tileToWorld(d.col, d.row);
       const changed = await game.page.evaluate(
@@ -142,14 +128,10 @@ for (const route of [LEVEL_0, LEVEL_1]) {
           };
           const mesh = g.decor.children.find((m) => m.name === `decor_${kind}`);
           if (!mesh) throw new Error(`no decor_${kind}`);
-          // The props alone: a curtain can hang on the same face as a ticket-18 vine
-          // (level 0's at 12,1) and cover it. Task 6 retires that vine.
-          g.vines.group.visible = false;
           const shown = shot();
           mesh.visible = false;
           const hidden = shot();
           mesh.visible = true;
-          g.vines.group.visible = true;
           let n = 0;
           for (let i = 0; i < shown.length; i += 4) {
             const d =

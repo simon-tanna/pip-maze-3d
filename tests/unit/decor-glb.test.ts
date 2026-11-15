@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import type { Box3, BufferGeometry, Light, Mesh, MeshStandardMaterial, Object3D } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { PROP_KINDS } from '@core/decor';
-import { LIP_BOTTOM, LIP_REACH, WALL_HEIGHT } from '@render/chamber-kit';
+import { WALL_HEIGHT } from '@render/chamber-kit';
 import {
   DECOR_MODEL,
   DECOR_NODE,
@@ -10,9 +10,6 @@ import {
   MOSS_REACH,
   MOSS_WIDTH,
   PROP_RADIUS,
-  VINE_LENGTH,
-  VINE_REACH,
-  VINE_WIDTH,
 } from '@render/decor';
 import { color } from '@render/palette';
 import { parseModel } from './support/glb';
@@ -105,32 +102,12 @@ describe('decor GLB', () => {
     );
   });
 
-  it('hangs the vine from the cap edge: origin at the top, down the face, clear of the lip', () => {
-    const g = mesh(DECOR_NODE.vine).geometry;
-    const b = bounds(DECOR_NODE.vine);
-    expect(b.max.y).toBeLessThanOrEqual(0.05);
-    expect(b.min.y).toBeGreaterThanOrEqual(-VINE_LENGTH);
-    expect(b.min.y).toBeLessThan(-VINE_LENGTH * 0.85);
-    expect(b.min.z).toBeGreaterThanOrEqual(0);
-    expect(b.max.z).toBeLessThanOrEqual(VINE_REACH);
-    expect(Math.max(-b.min.x, b.max.x)).toBeLessThanOrEqual(VINE_WIDTH / 2);
-    expect(VINE_LENGTH).toBeLessThan(WALL_HEIGHT);
-    // Beside the cap lip (its top WALL_HEIGHT − LIP_BOTTOM), the vine stays in front of it.
-    const lipDepth = WALL_HEIGHT - LIP_BOTTOM;
-    const p = g.getAttribute('position');
-    for (let i = 0; i < p.count; i++) {
-      if (p.getY(i) > -lipDepth - eps) expect(p.getZ(i)).toBeGreaterThanOrEqual(LIP_REACH);
-    }
-    expect(southArea(g)).toBeGreaterThan(VINE_WIDTH * VINE_LENGTH * 0.2);
-  });
-
   it('colours each prop from the palette: BONE, STONE_SIDE, STONE, and MOSS_LIGHT on the wall', () => {
     const expected = {
       bones: 'BONE',
       rubble: 'STONE_SIDE',
       pot: 'STONE',
       moss: 'MOSS_LIGHT',
-      vine: 'MOSS_LIGHT',
     } as const;
     for (const kind of PROP_KINDS) {
       const m = mesh(DECOR_NODE[kind]).material as MeshStandardMaterial;

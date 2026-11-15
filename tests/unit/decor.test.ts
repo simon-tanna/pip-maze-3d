@@ -9,11 +9,9 @@ import {
   planDecor,
   planProps,
   planSpans,
-  planVines,
   SPAN_STREAM,
   SPAN_VARIANTS,
   spanAvoid,
-  VINE_CHANCE,
 } from '@core/decor';
 import {
   criticalPath,
@@ -124,84 +122,25 @@ describe('planDecor', () => {
   });
 });
 
-describe('planVines', () => {
-  it('gives the same vines for the same seed, and different vines for another', () => {
-    const level = generateLevel(1, 42);
-    expect(planVines(generateLevel(1, 42), 42)).toEqual(planVines(level, 42));
-    expect(planVines(level, 42).length).toBeGreaterThan(0);
-    expect(planVines(level, 43)).not.toEqual(planVines(level, 42));
-  });
-
-  it('hangs only on plain floor with a wall to the north, never on an avoided tile', () => {
-    for (const index of [0, 1, 3]) {
-      for (const seed of SEEDS) {
-        const level = generateLevel(index, seed);
-        const banned = bannedTiles(level);
-        for (const v of planVines(level, seed)) {
-          expect(v.kind).toBe('vine');
-          expect(v.side).toBe('n');
-          expect(wall(level, v.col, v.row - 1), `${index}/${seed} ${key(v)}`).toBe(true);
-          expect(level.map[v.row]?.[v.col], `${key(v)} is plain floor`).toBe(0);
-          expect(banned.has(key(v)), `${index}/${seed} ${key(v)}`).toBe(false);
-          for (const t of [v.shift, v.turn]) {
-            expect(t).toBeGreaterThanOrEqual(0);
-            expect(t).toBeLessThan(1);
-          }
-        }
-      }
-    }
-  });
-
-  it('draws from a stream of its own: planDecor is unchanged, and vines share tiles or not', () => {
-    let shared = 0;
-    let alone = 0;
+describe('curtain stream isolation', () => {
+  it('leaves planDecor unchanged with or without planCurtains at chance 1', () => {
     for (const seed of SEEDS) {
       const level = generateLevel(1, seed);
       const before = JSON.stringify(planDecor(level, seed));
-      const vines = planVines(level, seed, 0.5);
-      const decor = planDecor(level, seed);
-      expect(JSON.stringify(decor)).toBe(before);
-      const props = new Set(decor.map(key));
-      for (const v of vines) {
-        if (props.has(key(v))) shared++;
-        else alone++;
-      }
-    }
-    expect(shared).toBeGreaterThan(0);
-    expect(alone).toBeGreaterThan(0);
-  });
-
-  it('is sparse at the default density, and the density scales it', () => {
-    let some = 0;
-    let more = 0;
-    let eligible = 0;
-    for (const seed of SEEDS) {
-      const level = generateLevel(1, seed);
-      some += planVines(level, seed).length;
-      more += planVines(level, seed, VINE_CHANCE * 2).length;
-      eligible += planVines(level, seed, 1).length;
-    }
-    expect(some).toBeGreaterThan(0);
-    expect(some).toBeLessThan(eligible * VINE_CHANCE * 1.3);
-    expect(more).toBeGreaterThan(some);
-    expect(planVines(generateLevel(1, 42), 42, 0)).toEqual([]);
-  });
-
-  it('dresses levels 0 and 1 on seed 42', () => {
-    for (const index of [0, 1]) {
-      expect(planVines(generateLevel(index, 42), 42).length).toBeGreaterThan(0);
+      planCurtains(level, seed, 1);
+      expect(JSON.stringify(planDecor(level, seed))).toBe(before);
     }
   });
 });
 
 describe('planProps', () => {
-  it('is planDecor then planVines, and planSpans then planCurtains, at the chances given', () => {
-    const chances = { vineChance: 0.3, spanChance: 0.2, curtainChance: 0.4 };
+  it('is planDecor, and planSpans then planCurtains, at the chances given', () => {
+    const chances = { spanChance: 0.2, curtainChance: 0.4 };
     for (const seed of SEEDS.slice(0, 12)) {
       const level = generateLevel(1 + (seed % 5), seed);
       const spans = planSpans(level, seed, 0.2);
       expect(planProps(level, seed, chances)).toEqual({
-        decor: [...planDecor(level, seed), ...planVines(level, seed, 0.3)],
+        decor: planDecor(level, seed),
         spans,
         curtains: planCurtains(level, seed, 0.4, spanAvoid(level), spans),
       });
@@ -213,7 +152,7 @@ describe('planProps', () => {
     const everywhere = decorAvoid(level);
     level.map.forEach((cells, row) => cells.forEach((_, col) => everywhere.add(tileKey(col, row))));
     expect(planDecor(level, 42, 1, everywhere)).toEqual([]);
-    expect(planVines(level, 42, 1, everywhere)).toEqual([]);
+    expect(planCurtains(level, 42, 1, everywhere)).toEqual([]);
     expect(planDecor(level, 42, undefined, decorAvoid(level))).toEqual(planDecor(level, 42));
   });
 });

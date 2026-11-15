@@ -6,15 +6,7 @@ import type { Gltf } from '@assets/models';
 import { PROP_KINDS } from '@core/decor';
 import type { DecorPlacement } from '@core/decor';
 import { TILE_SIZE, tileToWorld } from '@core/grid';
-import { WALL_HEIGHT } from '@render/chamber-kit';
-import {
-  createDecorView,
-  DECOR_MODEL,
-  DECOR_NODE,
-  MOSS_WIDTH,
-  VINE_LENGTH,
-  VINE_WIDTH,
-} from '@render/decor';
+import { createDecorView, DECOR_MODEL, DECOR_NODE, MOSS_WIDTH } from '@render/decor';
 import { look } from '@render/look';
 import { parseModel } from './support/glb';
 
@@ -29,8 +21,6 @@ const PLAN: DecorPlacement[] = [
   { col: 6, row: 4, kind: 'bones', side: 'w', shift: 0.5, turn: 0.5 },
   { col: 7, row: 4, kind: 'rubble', side: 'e', shift: 1 - 1e-9, turn: 0 },
   { col: 8, row: 4, kind: 'bones', side: 'n', shift: 0, turn: 0.99 },
-  { col: 3, row: 2, kind: 'vine', side: 'n', shift: 0.5, turn: 0 },
-  { col: 9, row: 2, kind: 'vine', side: 'n', shift: 0, turn: 0.99 },
   { col: 10, row: 2, kind: 'moss', side: 'n', shift: 0, turn: 0.5 },
 ];
 
@@ -78,24 +68,6 @@ describe('decor view', () => {
     expect(s.y).toBeCloseTo(D.mossScale);
     const half = (MOSS_WIDTH * D.mossScale) / 2;
     expect(p.x - half).toBeGreaterThanOrEqual(tileToWorld(10, 2).x - TILE_SIZE / 2 - 1e-5);
-  });
-
-  it('hangs vines from the cap of the wall to the north, as long as look.decor says', () => {
-    const v = createDecorView(kit);
-    v.build(PLAN);
-    const mesh = meshOf(v.group, 'vine');
-    expect(mesh.count).toBe(2);
-    const full = instance(mesh, 0);
-    const tile = tileToWorld(3, 2);
-    expect(full.p.x).toBeCloseTo(tile.x);
-    expect(full.p.z).toBeCloseTo(tile.z - TILE_SIZE / 2);
-    expect(full.p.y).toBeCloseTo(WALL_HEIGHT);
-    expect(full.yaw).toBeCloseTo(0);
-    expect(full.s.y * VINE_LENGTH).toBeCloseTo(Math.min(D.vineLength, WALL_HEIGHT));
-    const short = instance(mesh, 1);
-    expect(short.s.y * VINE_LENGTH).toBeCloseTo(D.vineLength * (1 - 0.99 * D.vineJitter));
-    // Slid to the end of its wall, it still hangs inside its tile.
-    expect(short.p.x - VINE_WIDTH / 2).toBeCloseTo(tileToWorld(9, 2).x - TILE_SIZE / 2);
   });
 
   it('sets props in from the wall they hug, shifted along it and turned by the plan jitter', () => {
@@ -152,7 +124,7 @@ describe('decor view', () => {
       expect(instance(pot, 0).p.z).toBeCloseTo(before.z + 0.2, 6); // a wall to the north
       expect(pot.instanceMatrix.version).toBeGreaterThan(version);
       const after = pot.instanceMatrix.version;
-      look.decor.vineChance = 0.9; // a plan input: build-time only
+      look.decor.spanChance = 0.4; // a plan input: build-time only
       v.update();
       expect(pot.instanceMatrix.version).toBe(after);
     } finally {
@@ -160,12 +132,10 @@ describe('decor view', () => {
     }
   });
 
-  it('casts shadows from the floor props, not from the moss and vines on the wall', () => {
+  it('casts shadows from the floor props, not from the moss on the wall', () => {
     const v = createDecorView(kit);
-    for (const kind of ['moss', 'vine']) {
-      expect(meshOf(v.group, kind).castShadow, kind).toBe(false);
-      expect(meshOf(v.group, kind).receiveShadow, kind).toBe(true);
-    }
+    expect(meshOf(v.group, 'moss').castShadow).toBe(false);
+    expect(meshOf(v.group, 'moss').receiveShadow).toBe(true);
     for (const kind of ['bones', 'rubble', 'pot']) {
       expect(meshOf(v.group, kind).castShadow, kind).toBe(true);
       expect(meshOf(v.group, kind).receiveShadow, kind).toBe(true);
