@@ -68,10 +68,16 @@ export interface DecorView {
 }
 
 type DecorLook = typeof look.decor;
-/** The `look.decor` values `decorMatrix` reads: all but the plan's `vineChance`. */
-const LAYOUT_KEYS = (Object.keys(look.decor) as (keyof DecorLook)[]).filter(
-  (k) => k !== 'vineChance',
-);
+/** Every key `decorMatrix` reads; add new ones here. */
+const LAYOUT_KEYS: readonly (keyof DecorLook)[] = [
+  'inset',
+  'shift',
+  'turnDeg',
+  'mossScale',
+  'mossOffset',
+  'vineLength',
+  'vineJitter',
+];
 
 const Y = new Vector3(0, 1, 0);
 const q = new Quaternion();
