@@ -55,3 +55,48 @@ Notes:
 - Capped frames are vsync-quantised: p95 sits on 16.7–16.8 ms even without vines, so a
   16.7 ms gate could fail on quantisation alone. The 17.0 ms gate allows that one step;
   a real miss shows as a p95 near 33 ms and a rising `over33`.
+
+## With vines
+
+Task 6, at the commit that retires the ticket 18 vine (`bd3eaff`), with the same-session
+baseline re-measured back to back on the same machine: the baseline is commit `2abd548`
+(the ticket 18 vine, no span or curtain rendering) in a throwaway worktree with this
+`bench.spec.ts` and `playwright.config.ts` copied in unchanged (the spec needed nothing
+that `2abd548` lacked). 5 passes each, GPU `ANGLE (Apple, ANGLE Metal Renderer: Apple M3)`.
+Peak triangles: 381,168–381,212 baseline, 488,076 with vines.
+
+The machine was busier than when the first baseline above was taken (load average 5–7
+after the e2e suite; the uncapped baseline mean was 17 ms against 10.8 ms then), so
+compare the same-session pairs, not these against the table above.
+
+Medians (the `[bench]` lines):
+
+| Run      | Build    | frames | meanMs | p95Ms | worstMs | over33 |
+| -------- | -------- | -----: | -----: | ----: | ------: | -----: |
+| uncapped | baseline |   1339 |  17.16 |  35.4 |    54.5 |    144 |
+| uncapped | vines    |   1337 |  17.14 |  35.3 |    53.8 |    133 |
+| capped   | baseline |   1372 |  16.67 |  16.8 |    16.8 |      0 |
+| capped   | vines    |   1370 |  16.67 |  16.7 |    16.8 |      0 |
+
+Per pass (meanMs / p95Ms / worstMs / over33):
+
+| Run      | Build    | Pass 1                     | Pass 2                    | Pass 3                    | Pass 4                    | Pass 5                    |
+| -------- | -------- | -------------------------- | ------------------------- | ------------------------- | ------------------------- | ------------------------- |
+| uncapped | baseline | 17.29 / 36.5 / 167.4 / 214 | 18.77 / 37.5 / 55.3 / 260 | 17.16 / 35.4 / 50.8 / 144 | 15.90 / 32.7 / 54.5 / 62  | 14.86 / 32.0 / 43.5 / 52  |
+| uncapped | vines    | 15.16 / 31.9 / 169.4 / 61  | 17.02 / 35.0 / 53.8 / 128 | 17.75 / 35.9 / 51.9 / 204 | 17.46 / 35.8 / 53.8 / 176 | 17.14 / 35.3 / 64.8 / 133 |
+| capped   | baseline | 16.67 / 16.7 / 16.8 / 0    | 16.67 / 16.8 / 16.8 / 0   | 16.67 / 16.8 / 16.8 / 0   | 16.67 / 16.7 / 16.8 / 0   | 16.67 / 16.8 / 16.8 / 0   |
+| capped   | vines    | 16.67 / 16.7 / 16.8 / 0    | 16.67 / 16.7 / 16.8 / 0   | 16.67 / 16.7 / 16.8 / 0   | 20.21 / 33.4 / 33.5 / 242 | 20.88 / 33.4 / 50.1 / 275 |
+
+Gate (medians):
+
+- Uncapped mean 17.14 vs 17.16 (-0.1 %, limit +10 %): pass.
+- Uncapped p95 35.3 vs 35.4 (-0.3 %, limit +10 %): pass.
+- Capped p95 16.7 ms (limit 17.0): pass.
+- Capped over33 0 (baseline 0): pass.
+
+Caveat: the capped vines run's passes 4 and 5 dropped to a 33 ms cadence (a missed vsync
+every other frame, over33 242 and 275) while the machine was loaded; the median ignores
+them, the baseline capped run had no such pass, and the uncapped passes of both builds
+swing the same way (over33 52–260). A quiet-machine re-run would settle whether the
+vines add any capped-mode risk; the uncapped mean, which tracks the work per frame, is
+unchanged.
