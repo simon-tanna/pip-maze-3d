@@ -266,6 +266,10 @@ describe('vines view', () => {
     }
     for (const p of CURTAIN_PARTS) expect(meshOf(v.group, curtainNode(0, p)).count).toBe(0);
     v.update({ timeMs: 16 });
+    for (const p of SPAN_PARTS) {
+      expect(meshOf(v.group, spanNode(0, p)).count).toBe(0);
+      expect(meshOf(v.group, spanNode(1, p)).count).toBe(2);
+    }
   });
 
   it('reduced motion zeroes the sway on the next frame', () => {

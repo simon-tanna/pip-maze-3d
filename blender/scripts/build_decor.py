@@ -2,9 +2,10 @@
 
 One scene, one GLB (public/models/decor.glb) with the nodes of the contract in
 src/render/decor.ts (checked by tests/unit/decor-glb.test.ts): `decor_bones`,
-`decor_rubble`, `decor_pot`, and `decor_moss`. Slice ticket 16: v2's four
-decor kinds (hazard-art.js `DECOR_KINDS`); ticket 18 made the moss big and bright enough
-to see (its vine kind was retired for the spans and curtains of ticket 19). Purely visual. Each node is one mesh with one flat
+`decor_rubble`, `decor_pot` and `decor_moss`. Slice ticket 16: v2's four decor kinds
+(hazard-art.js `DECOR_KINDS`); ticket 18 made the moss big and bright enough to see (its
+vine kind was retired for the spans and curtains of ticket 19). Purely visual. Each node is
+one mesh with one flat
 Principled material whose colour inputs come from the palette (BONE, STONE_SIDE, STONE,
 and MOSS_LIGHT for moss, which MOSS was too dark for against the shadowed south
 faces); no lights, no textures.

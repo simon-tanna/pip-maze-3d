@@ -104,47 +104,46 @@ for (const route of [LEVEL_0, LEVEL_1]) {
     await game.boot(route);
     await game.advance(100);
     const plan = plans(route);
-    for (const kind of ['moss'] as const) {
-      const d = plan.find((p) => p.kind === kind) as DecorPlacement;
-      const tile = tileToWorld(d.col, d.row);
-      const changed = await game.page.evaluate(
-        ({ tile, kind, delta }) => {
-          const g = (window as unknown as Win).__game;
-          const cam = g.look.camera;
-          // The rig's pose with the hero on the tile, facing north.
-          const fz = tile.z - cam.lead;
-          const shot = () => {
-            g.camera.position.set(tile.x, cam.up, fz + cam.back);
-            g.camera.lookAt(tile.x, 0, fz);
-            g.camera.updateMatrixWorld();
-            g.composer.render();
-            const src = g.renderer.domElement;
-            const c = document.createElement('canvas');
-            c.width = src.width;
-            c.height = src.height;
-            const ctx = c.getContext('2d') as CanvasRenderingContext2D;
-            ctx.drawImage(src, 0, 0); // same task as the draw: the buffer is still there
-            return ctx.getImageData(0, 0, c.width, c.height).data;
-          };
-          const mesh = g.decor.children.find((m) => m.name === `decor_${kind}`);
-          if (!mesh) throw new Error(`no decor_${kind}`);
-          const shown = shot();
-          mesh.visible = false;
-          const hidden = shot();
-          mesh.visible = true;
-          let n = 0;
-          for (let i = 0; i < shown.length; i += 4) {
-            const d =
-              Math.abs((shown[i] ?? 0) - (hidden[i] ?? 0)) +
-              Math.abs((shown[i + 1] ?? 0) - (hidden[i + 1] ?? 0)) +
-              Math.abs((shown[i + 2] ?? 0) - (hidden[i + 2] ?? 0));
-            if (d > delta) n++;
-          }
-          return n;
-        },
-        { tile, kind, delta: DELTA },
-      );
-      expect(changed, `${kind} at ${d.col},${d.row}`).toBeGreaterThan(SEEN);
-    }
+    const kind = 'moss';
+    const d = plan.find((p) => p.kind === kind) as DecorPlacement;
+    const tile = tileToWorld(d.col, d.row);
+    const changed = await game.page.evaluate(
+      ({ tile, kind, delta }) => {
+        const g = (window as unknown as Win).__game;
+        const cam = g.look.camera;
+        // The rig's pose with the hero on the tile, facing north.
+        const fz = tile.z - cam.lead;
+        const shot = () => {
+          g.camera.position.set(tile.x, cam.up, fz + cam.back);
+          g.camera.lookAt(tile.x, 0, fz);
+          g.camera.updateMatrixWorld();
+          g.composer.render();
+          const src = g.renderer.domElement;
+          const c = document.createElement('canvas');
+          c.width = src.width;
+          c.height = src.height;
+          const ctx = c.getContext('2d') as CanvasRenderingContext2D;
+          ctx.drawImage(src, 0, 0); // same task as the draw: the buffer is still there
+          return ctx.getImageData(0, 0, c.width, c.height).data;
+        };
+        const mesh = g.decor.children.find((m) => m.name === `decor_${kind}`);
+        if (!mesh) throw new Error(`no decor_${kind}`);
+        const shown = shot();
+        mesh.visible = false;
+        const hidden = shot();
+        mesh.visible = true;
+        let n = 0;
+        for (let i = 0; i < shown.length; i += 4) {
+          const d =
+            Math.abs((shown[i] ?? 0) - (hidden[i] ?? 0)) +
+            Math.abs((shown[i + 1] ?? 0) - (hidden[i + 1] ?? 0)) +
+            Math.abs((shown[i + 2] ?? 0) - (hidden[i + 2] ?? 0));
+          if (d > delta) n++;
+        }
+        return n;
+      },
+      { tile, kind, delta: DELTA },
+    );
+    expect(changed, `${kind} at ${d.col},${d.row}`).toBeGreaterThan(SEEN);
   });
 }

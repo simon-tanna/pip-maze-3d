@@ -26,6 +26,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `pnpm format`: Prettier write
 - `pnpm assets:build`: runs every procedural bpy builder (`blender/scripts/build_*.py`, discovered by name) so a palette change rebuilds every GLB. A new builder registers by being named `build_<name>.py` and doing its work under `if __name__ == "__main__":` from a fresh scene.
 - `pnpm assets:placeholders`: bpy builds the greybox placeholder chamber kit → `public/models/placeholders/chamber.glb` (a debugging fallback; the game loads the sandstone kit, `public/models/kit/chamber.glb`, from `build_chamber_kit.py`, which bakes its atlas in Cycles in about 45 s)
+- `BENCH=1 [BENCH_CAPPED=1] [BENCH_PASSES=n] DEV_PORT=5199 pnpm exec playwright test --project=gpu`: the real-GPU frame-time bench (real Metal; it refuses SwiftShader and runs only with `BENCH=1`). See `docs/perf/vines-bench.md`.
 - `pnpm assets:test`: in Blender, breaks the character contract once per rule and checks the skinned export refuses each (`blender/scripts/test_skinned_export.py`), checks the Pip turnaround renders (`test_render_pip.py`), and checks `export_all`'s per-asset profiles and failure reporting (`test_export_all.py`). Run it after touching `lib/gltf.py`, `export_all.py` or `build_pip.py`.
 - `pnpm assets:export`: exports every `blender/source/**/*.blend` → `public/models/**/*.glb` (same relative path)
 

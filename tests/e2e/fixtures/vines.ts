@@ -112,6 +112,7 @@ export async function walkUnder(game: GameDriver): Promise<UnderSpan & { at: Sim
   await game.hazardsOff(true);
   const at = await game.walk(under.moves, { frames: 'last' });
   expect(at.tile).toEqual({ col: under.span.col, row: under.span.row });
+  // Let a frame settle so the render matches the final tile.
   await game.advance(100);
   return { ...under, at };
 }

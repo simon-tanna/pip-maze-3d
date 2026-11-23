@@ -50,7 +50,7 @@ function southArea(g: BufferGeometry): number {
 }
 
 describe('decor GLB', () => {
-  it('has one single-material mesh per prop kind (v2 decor and vines), and nothing else', () => {
+  it('has one single-material mesh per prop kind (v2 decor), and nothing else', () => {
     expect(Object.keys(DECOR_NODE).sort()).toEqual([...PROP_KINDS].sort());
     const meshes: string[] = [];
     root.traverse((o) => {
