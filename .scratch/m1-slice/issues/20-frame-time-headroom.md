@@ -12,7 +12,7 @@ Origin: [19: Vine spans and curtains](19-vine-spans.md), `docs/perf/vines-bench.
 
 **Blocked by:** 19
 
-**Status:** needs-triage
+**Status:** wontfix (absorbed into the milestone-2 map, frame-budget ticket)
 
 ## Acceptance
 
@@ -23,3 +23,5 @@ Origin: [19: Vine spans and curtains](19-vine-spans.md), `docs/perf/vines-bench.
 - [ ] `pnpm check` passes
 
 ## Comments
+
+- 2026-11-23: Absorbed into the milestone-2 map as [What frame-time budget do spikes and a mummy need, and which headroom option pays for it?](../../m2-map/issues/05-frame-budget.md). That ticket carries this work forward; do it there, not here.

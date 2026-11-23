@@ -13,8 +13,14 @@ _Avoid_: room (a room is a feature carved inside a map), dungeon
 
 **Tutorial**: the three-phase training mode (blade, flame, spike). Each phase is a demo followed by practice.
 
-**Hazard**: a timed, stationary trap on a tile: flame, spike or blade. It cycles on a fixed timing and kills what it reaches while live. A flame or spike reaches its whole tile; a blade reaches only what its edge touches (see Contact).
+**Hazard**: a timed, stationary trap on a tile: flame, floor spike, wall spike or blade. It cycles on a fixed timing and kills what it reaches while live. A flame or either spike reaches its whole tile; a blade reaches only what its edge touches (see Contact).
 _Avoid_: trap (fine in casual speech, but the canonical term is hazard)
+
+**Floor spike**: a spike hazard that rises out of a plate in the floor. It reaches its whole tile while up.
+_Avoid_: spike trap, bare "spike" when the kind matters
+
+**Wall spike**: a spike hazard that drives out of both walls of a corridor and meets in the middle. It reaches its whole tile while up. Not in v2: it is placed in addition to v2's traps.
+_Avoid_: side spike, bare "spike" when the kind matters
 
 **Contact**: how a blade kills: its outline touching a body's hit volume, wherever that body is, including mid-step. Passing beneath a blade while it's up is safe.
 _Avoid_: whole-tile (for blades)
