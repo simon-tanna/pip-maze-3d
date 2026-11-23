@@ -289,6 +289,34 @@ describe('planSpans and planCurtains', () => {
     }
   });
 
+  it('contains every static trap type on the synthetic hazard-dense level', () => {
+    const types = new Set(generateLevel(4, 42).traps.map((t) => t.type));
+    for (const type of ['spike', 'flame', 'blade'] as const)
+      expect(types.has(type), type).toBe(true);
+  });
+
+  it('keeps spans off the tile south of every avoided tile', () => {
+    const levels = [
+      { level: generateLevel(4, 42), seed: 42 },
+      ...SPAN_LEVELS.map(({ level, seed }) => ({ level, seed })),
+      ...SEEDS.slice(0, 10).map((seed) => ({ level: generateLevel(4, seed), seed })),
+    ];
+    for (const { level, seed } of levels) {
+      const spans = new Set(planSpans(level, seed, 1).map(key));
+      const held: string[] = [key({ col: level.exitCol, row: level.exitRow })];
+      for (const t of level.traps) {
+        if (t.type === 'mummy') {
+          for (let c = t.patrolCols[0]; c <= t.patrolCols[1]; c++) held.push(tileKey(c, t.row));
+        } else held.push(key(t));
+      }
+      for (const k of [level.key, level.key2, ...level.coins]) if (k) held.push(key(k));
+      for (const k of held) {
+        const [c, r] = k.split(',').map(Number) as [number, number];
+        expect(spans.has(tileKey(c, r + 1)), `${k} south`).toBe(false);
+      }
+    }
+  });
+
   it('lets spans cross the critical path', () => {
     const onRoute = SPAN_LEVELS.some(({ level, seed }) => {
       const start = startTile(level.map);

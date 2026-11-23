@@ -38,7 +38,7 @@ export interface DecorPlacement {
   side: DecorSide;
   /** Where along the wall the prop sits, in [0, 1) (render maps it to an offset). */
   shift: number;
-  /** A jitter in [0, 1): a floor prop's yaw, (render maps it). */
+  /** A jitter in [0, 1): a floor prop's yaw (render maps it). */
   turn: number;
 }
 
@@ -103,7 +103,7 @@ export function planDecor(
 export const SPAN_VARIANTS = 4;
 export const CURTAIN_VARIANTS = 4;
 
-/** The share of eligible corridor tiles that get a span (tuned to 15-25 per test level). */
+/** The share of eligible corridor tiles that get a span (tuned so the test levels average 15-25, each 12-28). */
 export const SPAN_CHANCE = 0.11;
 
 /** The share of wall-north floor tiles that get a curtain, besides those under a span. */
@@ -135,8 +135,12 @@ export interface CurtainPlacement {
 
 /**
  * Tiles spans and curtains must leave clear: every non-mummy trap tile, every mummy patrol
- * tile, the keys, the coins and the chest. Unlike `decorAvoid`, not the critical path or the
- * spawn zone: a span hangs high enough to walk under. A fresh set per call.
+ * tile, the keys, the coins and the chest, plus the tile directly south of each of those.
+ * From the north chase camera a span hides the south edge of the tile north of it, so the
+ * south tile keeps a hazard's telegraph and a pickup in view. Unlike `decorAvoid`, not the
+ * critical path or the spawn zone: a span hangs high enough to walk under. The rule lives
+ * here so curtains share it; they need a wall north of their tile, so it never removes one.
+ * A fresh set per call.
  */
 export function spanAvoid(level: Level): Set<string> {
   const avoid = new Set<string>();
@@ -147,6 +151,10 @@ export function spanAvoid(level: Level): Set<string> {
   }
   for (const k of [level.key, level.key2, ...level.coins]) if (k) avoid.add(tileKey(k.col, k.row));
   avoid.add(tileKey(level.exitCol, level.exitRow));
+  for (const k of [...avoid]) {
+    const [col, row] = k.split(',').map(Number) as [number, number];
+    avoid.add(tileKey(col, row + 1));
+  }
   return avoid;
 }
 
