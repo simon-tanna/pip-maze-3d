@@ -22,12 +22,15 @@ A milestone-2 spec at `.scratch/m2-slice/spec.md`, split into `ready-for-agent` 
 <!-- one line per resolved ticket: [title](issues/NN-slug.md): gist -->
 
 - [How does the spike read and telegraph in 3D?](issues/01-spike-in-3d.md): the floor spike ports at v2 parity (whole tile, lethal only while up). A new wall spike (ADR 0003) doubles the spikes as a post-pass with the same rule. No light. The look's shape is settled, and its numbers go to the spike look prototype.
+- [Spike look prototype](issues/07-spike-look-prototype.md): the human-tuned preset is recorded as JSON: a 1.25 m floor spike with no decal, 6 wall spikes per side in a 0.35–1.0 m band, heavier dust and rumble. East–west wall spikes stay, and the telegraph works without a light.
+- [How does a mummy avoid the contact blade?](issues/02-mummy-blade-avoidance.md): it doesn't. Mummies are blind to blades (ADR 0004), so the hero can lure them across one: a crossing kills a chasing mummy 29% of the time and a returning one 35%. Flames and both spikes keep v2's live-tile avoidance.
+- [What kills: mummy meets hero by tile or by contact?](issues/03-mummy-kill-rule.md): contact. The two bodies, sharing `BODY_CAPSULE`, kill when they overlap at mid-step on any tick (ADR 0005). Grace and what the mummy does after a kill stay at v2 parity.
+- [What is the mummy in 3D?](issues/04-mummy-in-3d.md): a hunched linen figure with geometry bandages, 17 bones (amended from 13 after the prototype, so elbows and knees bend) and five clips (`idle, walk, chase, alert, search`), its gait driven by step progress. The `CURSE` eyes are the only emissive and bloom from alert on. DOM "!"/"?" pops show through walls. A 300 ms crumble covers every death, with no `MUMMY_*` palette block and no intro beat.
+- [Mummy look prototype](issues/10-mummy-look-prototype.md): the human-tuned preset is recorded as JSON (it becomes the starting `look/mummy.ts`). The stand-in was rebuilt from the human's concept references: a lean 2.1 m figure whose head lifts so the eyes read at the 65° pitch, ribs, a gaping jaw, clawed hands and spiral wraps. The eyes are lit on patrol (1.85) and hold above the alert peak in chase (5.35). Ticket 04 is amended to match.
 
 ## Not yet specified
 
 - **Flame-pool load.** Spikes take no light (ticket 01), so this is about flames alone: do levels 2–4's v2 flame counts, with blades off horizontal corridors becoming flames, overrun the 4-slot pool's nearest-flame assignment, or make slots visibly pop? This waits on the frame-budget numbers.
-- **Mummy readability against the camera.** The camera guarantees about 5 clear tiles of lookahead, and a mummy sees 5 tiles. Does the player reliably see a mummy before it sees them, including mummies behind the hero (south) or occluded by 2.2 m walls? This waits on the mummy in 3D.
-- **Death by mummy.** Whether a mummy kill gets its own FX and camera beat or reuses M1's death sequence, and what happens to the mummy afterwards (v2 parity: it returns home?). This waits on the kill rule and the mummy in 3D.
 
 ## Out of scope
 

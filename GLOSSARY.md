@@ -22,11 +22,28 @@ _Avoid_: spike trap, bare "spike" when the kind matters
 **Wall spike**: a spike hazard that drives out of both walls of a corridor and meets in the middle. It reaches its whole tile while up. Not in v2: it is placed in addition to v2's traps.
 _Avoid_: side spike, bare "spike" when the kind matters
 
-**Contact**: how a blade kills: its outline touching a body's hit volume, wherever that body is, including mid-step. Passing beneath a blade while it's up is safe.
+**Contact**: how a blade or a mummy kills: the blade's outline, or the mummy's body, touching a body's hit volume wherever that body is, including mid-step. Passing beneath a blade while it's up is safe.
 _Avoid_: whole-tile (for blades)
 
 **Mummy**: a moving enemy that patrols, chases and returns. It is not a hazard: it moves, and it has its own placement rules.
 _Avoid_: enemy (too broad once the boss exists)
+
+**Patrol**: a mummy pacing back and forth along its home run of floor. Every mummy starts here and comes back here.
+
+**Alert**: the short beat after a mummy spots the hero and before it chases. It is the mummy's warning to the player.
+_Avoid_: telegraph (a telegraph belongs to a hazard and sits inside the hazard's timing)
+
+**Chase**: a mummy walking toward where it last saw the hero, faster than it patrols.
+
+**Search**: a mummy standing where it lost sight of the hero, looking around before it gives up. Spotting the hero again puts it back on Alert.
+
+**Return**: a mummy walking back to its patrol after a search gives up or it strays too far from home.
+
+**Crumble**: a mummy's death, whatever kills it.
+_Avoid_: dies (fine in casual speech; crumble names the mummy's death specifically)
+
+**Lure**: drawing a chasing mummy across a hazard so the hazard kills it. Mummies don't avoid blades at all, and they avoid flames and spikes only while those are live.
+_Avoid_: bait, kite
 
 **Pickup**: a key, coin or chest. The hero collects it by landing on its tile. Only pickups are gold.
 _Avoid_: item, collectible, loot
