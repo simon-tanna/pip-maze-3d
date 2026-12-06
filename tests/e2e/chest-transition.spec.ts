@@ -7,9 +7,22 @@
  * iris state as they happen, tick-exact, whatever the chunk size. Walks onto a chest
  * render only their last step (`frames: 'last'`: same ticks, a fraction of the frames),
  * and the full-run journeys are `test.slow()`: under a loaded machine they outgrew 60 s.
+ *
+ * The run now ends after level 4. M1's short end-card, unpinned-restart and memory
+ * journeys keep their 0 → 1 runs with the dev-only `?last=1` (`withLast`); the real end
+ * card after level 4 is `end-card.spec.ts`.
  */
 import type { Page } from '@playwright/test';
-import { BOOT_TIMEOUT, expect, LEVEL_0, LEVEL_1, routeMoves, test } from './fixtures/game';
+import {
+  BOOT_TIMEOUT,
+  chestLeg,
+  expect,
+  LEVEL_0,
+  LEVEL_1,
+  routeMoves,
+  test,
+  withLast,
+} from './fixtures/game';
 import type { DevGameWindow, GameDriver, Move, Route, SimSnapshot } from './fixtures/game';
 import { CHAMBER_KIT } from '../../src/render/chamber-kit';
 
@@ -98,7 +111,7 @@ async function untilState(game: GameDriver, state: State, { limit = 4000, chunk 
 async function finish(game: GameDriver, route: Route) {
   await game.hazardsOff(true);
   const s = await game.walk(routeMoves(route), { frames: 'last' });
-  expect(s).toMatchObject({ tile: route.legs[2]?.tile, machine: 'leaving' });
+  expect(s).toMatchObject({ tile: chestLeg(route).tile, machine: 'leaving' });
   return s;
 }
 
@@ -159,8 +172,8 @@ test('presses during leaving, building and entering never move the hero; a held 
   await untilState(game, 'playing', { chunk: 100 });
   const { log } = await recorded(game.page);
   expect(log.map((e) => [e.to, e.tile])).toEqual([
-    ['leaving', LEVEL_0.legs[2]?.tile],
-    ['building', LEVEL_0.legs[2]?.tile],
+    ['leaving', chestLeg(LEVEL_0).tile],
+    ['building', chestLeg(LEVEL_0).tile],
     ['entering', LEVEL_1.start],
     ['playing', LEVEL_1.start],
   ]);
@@ -188,11 +201,11 @@ async function finishHolding(game: GameDriver, route: Route) {
   return dir;
 }
 
-test('level 1’s chest shows the end card; a fresh key restarts the pinned level, twice', async ({
+test('under ?last=1, level 1’s chest shows the end card; a fresh key restarts the pinned level, twice', async ({
   game,
 }) => {
   test.slow(); // two full level-1 runs
-  await game.boot(LEVEL_1);
+  await game.boot(withLast(LEVEL_1, 1));
   const { page } = game;
   const card = page.locator('[data-screen="ended"]');
   for (let round = 1; round <= 2; round++) {
@@ -225,7 +238,7 @@ test('level 1’s chest shows the end card; a fresh key restarts the pinned leve
   }
 });
 
-test('unpinned: a restart logs a fresh base seed; level 1’s seed is stable within a run', async ({
+test('unpinned, under ?last=1: a restart logs a fresh base seed; level 1’s seed is stable within a run', async ({
   game,
 }) => {
   test.slow(); // levels 0 and 1, then a restart
@@ -246,15 +259,15 @@ test('unpinned: a restart logs a fresh base seed; level 1’s seed is stable wit
   page.on('console', (m) => {
     if (m.text().startsWith('[run]')) logs.push(m.text());
   });
-  await game.boot('');
+  await game.boot(withLast('', 1));
   await expect.poll(() => logs).toEqual(['[run] base seed 42; level 0, seed 42']);
   await finish(game, LEVEL_0);
   await untilState(game, 'playing');
   const level1 = await page.evaluate(() => (window as unknown as Win).__game.level);
   expect(level1).toEqual(
     expect.objectContaining({
-      exitCol: LEVEL_1.legs[2]?.tile.col,
-      exitRow: LEVEL_1.legs[2]?.tile.row,
+      exitCol: chestLeg(LEVEL_1).tile.col,
+      exitRow: chestLeg(LEVEL_1).tile.row,
     }),
   );
   await finish(game, LEVEL_1);
@@ -298,11 +311,11 @@ test('no program compiles in a transition or the first 10 frames of entering; th
   expect(await programKeys(page)).toEqual(before);
 });
 
-test('geometries and textures return to the level-0 baseline after 0 → 1 → restart', async ({
+test('under ?last=1, geometries and textures return to the level-0 baseline after 0 → 1 → restart', async ({
   game,
 }) => {
   test.slow(); // levels 0 and 1, then a restart
-  await game.boot(LEVEL_0);
+  await game.boot(withLast(LEVEL_0, 1));
   await game.advance(100);
   const baseline = await memory(game.page);
   await finish(game, LEVEL_0);

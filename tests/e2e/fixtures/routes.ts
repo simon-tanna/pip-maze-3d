@@ -1,6 +1,9 @@
 /**
- * The shared e2e fixture's data: one pinned base seed and, for slice levels 0 and 1, a
- * route start → coin → key → chest as press sequences. Every e2e spec walks these.
+ * The shared e2e fixture's data: one pinned base seed and, for each slice level 0–4, a
+ * route start → key (→ key2) → chest as press sequences, with a coin leg wherever a coin
+ * lies on the way (levels 0 and 1 start with one). Every e2e spec walks these.
+ * Level i's seed is `levelSeed(42, i)`, so each route serves both a pinned
+ * `?seed=<seed>&level=i` boot and an unpinned base-seed-42 run that reaches level i.
  * Kept free of Playwright imports so `tests/unit/e2e-routes.test.ts` can replay them on
  * the real generator and simulation (it fails if a route stops matching the level).
  *
@@ -18,7 +21,8 @@ export interface Tile {
 }
 
 export interface Leg {
-  to: 'coin' | 'key' | 'chest';
+  /** `key2` is the second key (levels 3–4): hidden until key 1 is collected. */
+  to: 'coin' | 'key' | 'key2' | 'chest';
   /** Where the leg ends: the pickup's tile. */
   tile: Tile;
   moves: readonly Move[];
@@ -38,6 +42,11 @@ export interface Route {
   legs: readonly Leg[];
   /** From the coin leg's end to the chest without the key (the locked-chest toast). */
   chestWithoutKey?: { moves: readonly Move[]; hazards: readonly string[] };
+  /**
+   * From the key leg's end to the tile beside `flame`, crossing no hazard or pickup;
+   * one step `step` then lands on the flame (the dual-key death on level 3).
+   */
+  keyToFlame?: { moves: readonly Move[]; flame: Tile; step: Dir };
 }
 
 /** The run's pinned base seed. Level 1's seed is `levelSeed(BASE_SEED, 1)`. */
@@ -160,11 +169,242 @@ export const LEVEL_1: Route = {
   ],
 };
 
-export const ROUTES = [LEVEL_0, LEVEL_1] as const;
+/**
+ * Level 2 of the pinned run (seed `levelSeed(42, 2)`): the first level with floor spikes
+ * (spike@25,9 and spike@33,10, neither on this route).
+ */
+export const LEVEL_2: Route = {
+  level: 2,
+  seed: 4231632130,
+  query: `?seed=4231632130&level=2`,
+  start: { col: 1, row: 1 },
+  wallFromStart: 'north',
+  legs: [
+    {
+      to: 'key',
+      tile: { col: 17, row: 5 },
+      moves: [
+        ['south', 2],
+        ['east', 12],
+        ['north', 2],
+        ['east', 2],
+        ['south', 4],
+        ['east', 2],
+      ],
+      hazards: ['flame@3,3', 'flame@15,1', 'flame@15,4'],
+    },
+    {
+      to: 'chest',
+      tile: { col: 35, row: 2 },
+      moves: [
+        ['west', 2],
+        ['north', 4],
+        ['east', 4],
+        ['south', 4],
+        ['east', 2],
+        ['north', 4],
+        ['east', 2],
+        ['south', 10],
+        ['east', 2],
+        ['south', 2],
+        ['east', 4],
+        ['north', 2],
+        ['east', 2],
+        ['north', 2],
+        ['east', 1],
+        ['north', 1],
+        ['east', 2],
+        ['north', 1],
+        ['east', 1],
+        ['north', 2],
+        ['east', 2],
+        ['north', 4],
+        ['west', 2],
+        ['south', 1],
+      ],
+      hazards: ['flame@15,4', 'flame@15,1'],
+    },
+  ],
+};
 
-/** Every move of a route, up to and including the leg that ends at `upTo`. */
+/** Level 3 of the pinned run (seed `levelSeed(42, 3)`): the first with two keys. */
+export const LEVEL_3: Route = {
+  level: 3,
+  seed: 3169330198,
+  query: `?seed=3169330198&level=3`,
+  start: { col: 1, row: 1 },
+  wallFromStart: 'north',
+  legs: [
+    {
+      to: 'key',
+      tile: { col: 16, row: 13 },
+      moves: [
+        ['east', 4],
+        ['south', 2],
+        ['west', 2],
+        ['south', 2],
+        ['east', 14],
+        ['north', 2],
+        ['east', 2],
+        ['south', 4],
+        ['west', 2],
+        ['south', 6],
+        ['west', 1],
+      ],
+      hazards: ['spike@7,5'],
+    },
+    {
+      to: 'key2',
+      tile: { col: 32, row: 13 },
+      moves: [
+        ['east', 1],
+        ['north', 6],
+        ['east', 2],
+        ['north', 4],
+        ['east', 8],
+        ['south', 2],
+        ['east', 2],
+        ['south', 8],
+        ['east', 3],
+      ],
+      hazards: [],
+    },
+    {
+      to: 'coin',
+      tile: { col: 37, row: 9 },
+      moves: [
+        ['west', 3],
+        ['north', 6],
+        ['east', 4],
+        ['south', 4],
+        ['east', 2],
+        ['south', 2],
+        ['east', 2],
+        ['north', 4],
+      ],
+      hazards: ['flame@37,10'],
+    },
+    {
+      to: 'chest',
+      tile: { col: 36, row: 1 },
+      moves: [
+        ['north', 2],
+        ['west', 2],
+        ['north', 4],
+        ['east', 2],
+        ['north', 2],
+        ['west', 1],
+      ],
+      hazards: ['blade@36,7'],
+    },
+  ],
+  keyToFlame: {
+    moves: [
+      ['west', 1],
+      ['north', 3],
+    ],
+    flame: { col: 15, row: 9 },
+    step: 'north',
+  },
+};
+
+/**
+ * Level 4 of the pinned run (seed `levelSeed(42, 4)`): two keys and the mummy, whose
+ * patrol (cols 14–17 of row 1) this route never enters. Its coin legs are coins the way
+ * to key 2 can't avoid.
+ */
+export const LEVEL_4: Route = {
+  level: 4,
+  seed: 2633099776,
+  query: `?seed=2633099776&level=4`,
+  start: { col: 1, row: 1 },
+  wallFromStart: 'north',
+  legs: [
+    {
+      to: 'key',
+      tile: { col: 13, row: 10 },
+      moves: [
+        ['south', 2],
+        ['east', 8],
+        ['south', 2],
+        ['west', 2],
+        ['south', 4],
+        ['east', 2],
+        ['north', 2],
+        ['east', 2],
+        ['south', 2],
+        ['east', 2],
+        ['south', 1],
+      ],
+      hazards: ['blade@3,3', 'blade@7,3', 'spike@7,5', 'flame@13,9'],
+    },
+    { to: 'coin', tile: { col: 13, row: 11 }, moves: [['south', 1]], hazards: [] },
+    {
+      to: 'coin',
+      tile: { col: 19, row: 13 },
+      moves: [
+        ['south', 2],
+        ['east', 6],
+      ],
+      hazards: ['flame@13,12', 'flame@15,13'],
+    },
+    {
+      to: 'key2',
+      tile: { col: 25, row: 13 },
+      moves: [
+        ['north', 2],
+        ['east', 4],
+        ['south', 2],
+        ['east', 2],
+      ],
+      hazards: ['flame@19,11', 'flame@23,13'],
+    },
+    {
+      to: 'chest',
+      tile: { col: 37, row: 11 },
+      moves: [
+        ['east', 2],
+        ['north', 4],
+        ['east', 4],
+        ['north', 2],
+        ['east', 2],
+        ['north', 2],
+        ['east', 4],
+        ['south', 2],
+        ['west', 2],
+        ['south', 4],
+        ['east', 2],
+      ],
+      hazards: ['blade@26,13', 'flame@36,7'],
+    },
+  ],
+};
+
+export const ROUTES = [LEVEL_0, LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4] as const;
+
+/** The leg that ends on the chest (always the last). */
+export function chestLeg(route: Route): Leg {
+  const leg = route.legs.at(-1);
+  if (leg?.to !== 'chest') throw new Error(`level ${route.level}: the last leg isn't the chest`);
+  return leg;
+}
+
+/**
+ * `query` (a route's, or `''` for an unpinned run) plus the dev-only `?last=N`, so the
+ * end card follows level N instead of level 4: `game.boot(withLast(LEVEL_1, 1))`.
+ */
+export function withLast(route: Route | string, last: number): string {
+  const query = typeof route === 'string' ? route : route.query;
+  return `${query}${query.includes('?') ? '&' : '?'}last=${last}`;
+}
+
+/**
+ * Every move of a route, up to and including the (first) leg that ends at `upTo`.
+ * `'key'` stops on key 1; `'key2'` on key 2.
+ */
 export function routeMoves(route: Route, upTo: Leg['to'] = 'chest'): Move[] {
   const end = route.legs.findIndex((l) => l.to === upTo);
+  if (end < 0) throw new Error(`level ${route.level} has no ${upTo} leg`);
   return route.legs.slice(0, end + 1).flatMap((l) => l.moves);
 }
 

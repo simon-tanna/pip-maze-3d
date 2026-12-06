@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { levelSeed } from '@core/generator';
-import { restartRun, resolveRun, seedForLevel } from '@core/run-seed';
+import { resolveLastLevel, restartRun, resolveRun, seedForLevel } from '@core/run-seed';
 
 const draw = () => 777;
 const run = (query: string) => resolveRun(new URLSearchParams(query), draw);
@@ -34,6 +34,11 @@ describe('resolveRun', () => {
     expect(r.seed).toBe(levelSeed(777, 1));
   });
 
+  it('pins any slice level 0–4', () => {
+    expect(run('seed=9&level=2')).toMatchObject({ level: 2, seed: 9, pinned: true, warnings: [] });
+    expect(run('seed=9&level=4')).toMatchObject({ level: 4, seed: 9, pinned: true, warnings: [] });
+  });
+
   it('accepts the full uint32 range', () => {
     expect(run('seed=0').seed).toBe(0);
     expect(run('seed=4294967295').seed).toBe(4294967295);
@@ -51,7 +56,7 @@ describe('resolveRun', () => {
   it.each([
     ['seed=abc&level=one', ['seed="abc"', 'level="one"']],
     ['seed=abc&level=1', ['seed="abc"', 'level=1']],
-    ['seed=12&level=2', ['level="2"', 'seed=12']],
+    ['seed=12&level=7', ['level="7"', 'seed=12']],
     ['seed=12&level=one', ['level="one"', 'seed=12']],
   ])('on %s, warns about each param it does not use, then falls back', (query, reasons) => {
     const r = run(query);
@@ -59,6 +64,32 @@ describe('resolveRun', () => {
     expect(r.warnings).toHaveLength(reasons.length);
     reasons.forEach((reason, i) => expect(r.warnings[i]).toContain(reason));
   });
+});
+
+describe('resolveLastLevel (dev ?last=N)', () => {
+  const last = (query: string) => resolveLastLevel(new URLSearchParams(query));
+
+  it('is absent without ?last', () => {
+    expect(last('seed=1&level=0')).toEqual({ lastLevel: undefined, warnings: [] });
+  });
+
+  it.each([
+    ['last=0', 0],
+    ['last=1', 1],
+    ['last=4', 4],
+  ])('%s overrides the last level', (query, n) => {
+    expect(last(query)).toEqual({ lastLevel: n, warnings: [] });
+  });
+
+  it.each(['last=5', 'last=-1', 'last=one', 'last=', 'last=1.5'])(
+    'warns on %s and keeps the default last level',
+    (query) => {
+      const r = last(query);
+      expect(r.lastLevel).toBeUndefined();
+      expect(r.warnings).toHaveLength(1);
+      expect(r.warnings[0]).toContain('last=');
+    },
+  );
 });
 
 describe('restartRun', () => {
