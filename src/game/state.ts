@@ -15,7 +15,7 @@ import { generateLevel } from '@core/generator';
 import type { GeneratedLevel, Level } from '@core/generator';
 import type { WorldXZ } from '@core/grid';
 import { levelBlades } from '@core/blade';
-import { levelFlames } from '@core/hazards';
+import { levelFlames, levelSpikes } from '@core/hazards';
 import { restartRun, seedForLevel, SLICE_LEVELS } from '@core/run-seed';
 import type { RunStart } from '@core/run-seed';
 import type { Sim } from './sim';
@@ -182,6 +182,7 @@ export function createDirector(opts: DirectorOptions): Director {
       sim.load({
         ...level,
         flames: levelFlames(level.traps, seed),
+        spikes: levelSpikes(level.traps, seed),
         blades: levelBlades(level.traps, seed),
       });
       view.build({ index, seed, level });

@@ -14,10 +14,12 @@ Spec: [Milestone 2, spikes, dual keys and the first mummy](../spec.md)
 
 **Status:** ready-for-agent
 
-- [ ] Unit tests: the spike states over a full cycle; off while `t < phase`; phases match v2's `hazardPhase`; lethal only while `up`; a go-live re-check kills the occupant; grace and `dying` block it; grace ending in a live spike doesn't kill
-- [ ] Unit test: the spike view warms at creation, and an empty view holds every program key
-- [ ] The flame tests stay green through the shared-path refactor
-- [ ] The level-2 floor-spike e2e passes
-- [ ] `pnpm check` and `pnpm test:e2e` pass
+- [x] Unit tests: the spike states over a full cycle; off while `t < phase`; phases match v2's `hazardPhase`; lethal only while `up`; a go-live re-check kills the occupant; grace and `dying` block it; grace ending in a live spike doesn't kill
+- [x] Unit test: the spike view warms at creation, and an empty view holds every program key
+- [x] The flame tests stay green through the shared-path refactor
+- [x] The level-2 floor-spike e2e passes
+- [x] `pnpm check` and `pnpm test:e2e` pass
 
 ## Comments
+
+- 2026-12-06 (agent): done on `ticket/04-floor-spikes-kill` (based on `ticket/03-open-levels`, then merged with `main`). `@core/hazards` gains `spikeRise/spikeUp/spikeOff`, `SPIKE_CYCLE` (4800), `spikeState`, `spikeClock` (`{ state, intoMs }`, mirroring `flameClock`), `Spike` and `levelSpikes` (phases `flamePhase(seed, tile, SPIKE_CYCLE)`). **One path** (`src/game/sim.ts`): `TILE_HAZARD_KINDS: Record<TileHazardType, { clock, lethal }>` (flame → `on`, floorSpike/wallSpike → `up`) drives landing checks, go-lives, `hazardLive.type` and `died.hazard` from one `tileHazards` list (flames first, then spikes). For ticket 07: `wallSpike` is already in the table and the types; add wall spikes to `setTileHazards` (e.g. a `wallSpikes` field on `SimLevel`, entries typed `'wallSpike'`) and they flow through `sim.spikes()` with `kind: 'wallSpike'` (add `axis` to `SpikeNow` then). `sim.flames()` now derives state from `flameClock` at `levelMs` (same value as the last tick's), so no casts. The director loads `levelSpikes`; `__game.sim.spikes()` and `__game.spikes` exist. **View** `@render/spikes`: one `InstancedMesh` (`spikes_floor`, per-instance colour, `SPIKE_CAPACITY` = 17 from `LEVEL_CONFIGS[0..SLICE_LEVELS)`), heights `offProud` / `peek × floorHeight` / `floorHeight`, colours off `STEEL_DARK`, telegraph `EMBER`, rise `FIRE_HOT`, up `STEEL_LIGHT`, retract `STEEL`; warm prototype includes the truth slab in dev. The truth slab moved from `flames.ts` to `truth-slab.ts` (shared, one program); `G` shows up spikes. `look/spike.ts` holds the map-07 preset minus `floorDecal`/`decalSize`/`decalIntensity` (the decal is rejected by the map). E2e `spikes-kill.spec.ts`: level 2, walks to the key, follows the chest leg to (23,7), detours to (25,8) and steps south onto spike@25,9 while up. Expectations changed on purpose: `hazards.test.ts` (`HAZARD_TIMING` now includes the spike fields), `director.test.ts` (new spikes-loaded test). Unit tests under machine load need `--maxWorkers=2` to avoid 5 s timeouts from parallel agents (not a code issue).

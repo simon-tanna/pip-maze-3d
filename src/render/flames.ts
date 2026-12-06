@@ -28,25 +28,23 @@
  */
 import {
   AdditiveBlending,
-  BoxGeometry,
   BufferAttribute,
   BufferGeometry,
   CylinderGeometry,
   DoubleSide,
   Group,
   Mesh,
-  MeshStandardMaterial,
   PlaneGeometry,
   Points,
   ShaderMaterial,
   Vector2,
 } from 'three';
-import type { Material, PointLight, Color } from 'three';
+import type { Material, MeshStandardMaterial, PointLight, Color } from 'three';
 import type { Gltf } from '@assets/models';
 import type { GridTile } from '@core/generator';
 import { mulberry32 } from '@core/generator';
 import type { FlameState } from '@core/hazards';
-import { TILE_SIZE, tileToWorld } from '@core/grid';
+import { tileToWorld } from '@core/grid';
 import type { WorldXZ } from '@core/grid';
 import { createFlamePools } from './flame-pools';
 import type { PoolFlame } from './flame-pools';
@@ -54,6 +52,7 @@ import { flameVisual } from './flame-visual';
 import type { FlameVisual } from './flame-visual';
 import { look } from './look';
 import { color } from './palette';
+import { createTruthSlab } from './truth-slab';
 import { warmOnce } from './warm';
 
 /** The grate and nozzle model (`blender/scripts/build_flame.py`). */
@@ -65,8 +64,6 @@ export const FLAME_NODES = ['bed', 'grate', 'nozzle'] as const;
 const COLUMN = new CylinderGeometry(0.16, 0.6, 1, 32, 12, true).translate(0, 0.5, 0);
 /** The glow decal: a unit quad on the floor, scaled to `look.flame.glowSize`. */
 const GLOW = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0.02, 0);
-const TRUTH_SLAB = new BoxGeometry(TILE_SIZE * 0.96, 0.04, TILE_SIZE * 0.96).translate(0, 0.02, 0);
-const TRUTH = new MeshStandardMaterial({ color: color('BLOOD'), emissive: color('BLOOD') });
 
 const FIRE_RAMP = () => ({
   uEmber: { value: color('EMBER') },
@@ -419,16 +416,7 @@ export function createFlamesView(kit: Gltf, opts: FlamesViewOptions = {}): Flame
           glow: glowMaterial(i),
         }),
       );
-      slabs = truth
-        ? flames.map((f, i) => {
-            const m = new Mesh(TRUTH_SLAB, TRUTH);
-            const { x, z } = tileToWorld(f.tile.col, f.tile.row);
-            m.position.set(x, 0, z);
-            m.name = `truth_${i}`;
-            m.visible = false;
-            return m;
-          })
-        : [];
+      slabs = truth ? flames.map((f, i) => createTruthSlab(`truth_${i}`, f.tile)) : [];
       shown = flames.map(() => flameVisual('off', Infinity));
       lastMs = null;
       group.add(...parts.map((p) => p.root), ...slabs);

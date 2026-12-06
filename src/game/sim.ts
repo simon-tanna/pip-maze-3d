@@ -11,9 +11,11 @@
  * - `levelMs` is the level's hazard clock: 0 when `entering` begins.
  * - Pickups (`@core/pickups`) run on landing, after `landed`, in v2's order coin → key →
  *   chest. Coins bank at once into the `Session` total, which outlives the level's sim.
- * - Flames (`@core/hazards`) cycle on the hazard clock. A flame kills the hero on its tile
- *   while `on`: checked on landing (before pickups, so a death beats the chest) and when
- *   it goes live (the occupant re-check). Kills happen only while `playing`, never while
+ * - Whole-tile hazards (`@core/hazards`): flames and floor spikes (and ticket 07's wall
+ *   spikes) share one path. Each kind supplies its clock and its lethal state (a flame's
+ *   `on`, a spike's `up`) in `TILE_HAZARD_KINDS`. A hazard kills the hero on its tile while
+ *   lethal: checked on landing (before pickups, so a death beats the chest) and when it
+ *   goes live (the occupant re-check). Kills happen only while `playing`, never while
  *   `dying` or in grace, and not with `ignoreHazards`. Grace ending re-checks nothing.
  * - Blades (`@core/blade`, ADR 0002) turn on the hazard clock and kill on contact: every
  *   tick, after the flames and before a landing, the blade outline is tested against the
@@ -33,8 +35,8 @@ import { tileToWorld } from '@core/grid';
 import type { GridPos, WorldXZ } from '@core/grid';
 import type { TileMap } from '@core/generator';
 import { startTile } from '@core/level';
-import { flameClock, flameState } from '@core/hazards';
-import type { Flame, FlameState } from '@core/hazards';
+import { flameClock, spikeClock } from '@core/hazards';
+import type { Flame, FlameState, Spike, SpikeState } from '@core/hazards';
 import { bladeAngle, bladeTouches } from '@core/blade';
 import type { Blade } from '@core/blade';
 import { createPickups } from '@core/pickups';
@@ -65,6 +67,32 @@ export const HIT_STOP = {
 
 /** Float slack for "at or after" threshold checks on tick-derived times. */
 const TIME_EPSILON = 1e-6;
+
+/** The hazards that kill over their whole tile (spec: Simulation → One path). */
+export type TileHazardType = 'flame' | 'floorSpike' | 'wallSpike';
+type TileState = FlameState | SpikeState;
+
+interface TileHazardKind {
+  /** The state and ms into it at hazard-clock time `t`. */
+  clock(t: number, phase: number): { state: TileState; intoMs: number };
+  /** The one state that kills; entering it is the go-live. */
+  lethal: TileState;
+}
+
+/** Each whole-tile kind's clock and lethal state. A new kind is one entry here. */
+const TILE_HAZARD_KINDS: Readonly<Record<TileHazardType, TileHazardKind>> = {
+  flame: { clock: flameClock, lethal: 'on' },
+  floorSpike: { clock: spikeClock, lethal: 'up' },
+  wallSpike: { clock: spikeClock, lethal: 'up' },
+};
+
+/** One whole-tile hazard in the level, and its state as of the last tick. */
+interface TileHazard {
+  type: TileHazardType;
+  tile: GridPos;
+  phase: number;
+  state: TileState | undefined;
+}
 
 export interface SimSnapshot {
   tile: GridPos;
@@ -125,10 +153,10 @@ export interface SimEvents {
   chestLocked: At;
   /** Landed on the chest with every required key. */
   chestOpened: At;
-  /** A hazard on `tile` turned lethal (a flame went `on`). */
-  hazardLive: At & { type: 'flame' };
+  /** A whole-tile hazard on `tile` turned lethal (a flame went `on`, a spike `up`). */
+  hazardLive: At & { type: TileHazardType };
   /** The hero was killed on `tile` (where it stood, or where its step was cut). */
-  died: At & { hazard: 'flame' | 'blade' };
+  died: At & { hazard: TileHazardType | 'blade' };
   /** The hero respawned on the start tile (`tile`); grace begins. */
   respawned: At;
 }
@@ -140,15 +168,24 @@ export interface FlameNow extends Flame {
   intoMs: number;
 }
 
+/** A spike and its state on the hazard clock now (`kind` tells the floor from ticket 07's wall). */
+export interface SpikeNow extends Spike {
+  kind: 'floorSpike' | 'wallSpike';
+  state: SpikeState;
+  /** Ms into `state` on the same clock (`spikeClock`): what the spike view animates from. */
+  intoMs: number;
+}
+
 /** A blade and its angle θ on the hazard clock now (degrees, `@core/blade`). */
 export interface BladeNow extends Blade {
   angle: number;
 }
 
-/** What `load` swaps in: the map, its pickups, its flames and blades (default none). */
+/** What `load` swaps in: the map, its pickups, its flames, floor spikes and blades (default none). */
 export type SimLevel = {
   map: TileMap;
   flames?: readonly Flame[];
+  spikes?: readonly Spike[];
   blades?: readonly Blade[];
 } & PickupLayout;
 
@@ -193,6 +230,8 @@ export interface Sim {
    * array and objects are refilled on every call: read them, don't keep them.
    */
   flames(): readonly FlameNow[];
+  /** The level's spikes and their current states, refilled per call like `flames()`. */
+  spikes(): readonly SpikeNow[];
   /** The level's blades and their current angles (for views and the dev overlay). */
   blades(): readonly BladeNow[];
   /** Drop the most recent key (death, ticket 07). False when none is held. */
@@ -226,6 +265,8 @@ export interface SimOptions {
   session?: Session;
   /** The level's flames (default: none). */
   flames?: readonly Flame[];
+  /** The level's floor spikes (default: none). */
+  spikes?: readonly Spike[];
   /** The level's blades (default: none). */
   blades?: readonly Blade[];
   /** Updates a key pickup skips (default `HIT_STOP.keyTicks`; main caps it under reduced motion). */
@@ -247,6 +288,7 @@ export function createSim({
   pickups: layout = NO_PICKUPS,
   session = createSession(),
   flames: initialFlames = [],
+  spikes: initialSpikes = [],
   blades: initialBlades = [],
   hitStopTicks = () => HIT_STOP.keyTicks,
 }: SimOptions): Sim {
@@ -263,7 +305,7 @@ export function createSim({
     if (to === 'entering') {
       levelStartMs = now();
       levelEndMs = null;
-      resetFlames();
+      resetTileHazards();
     } else if (to === 'leaving') levelEndMs = now();
   });
 
@@ -274,11 +316,26 @@ export function createSim({
   let chainStartMs: number | null = null;
 
   let pickups = createPickups(map, layout);
-  let flames: readonly Flame[] = initialFlames;
-  /** Each flame's state as of the last tick (go-live is a change to `on`). */
-  let flameStates: FlameState[] = [];
-  /** What `flames()` returns: reused, so the per-frame call allocates no array. */
+  /** Every whole-tile hazard: the flames first (`flameCount` of them), then the spikes. */
+  let tileHazards: TileHazard[] = [];
+  let flameCount = 0;
+  const setTileHazards = (flames: readonly Flame[], spikes: readonly Spike[]) => {
+    const entry = (type: TileHazardType, h: Flame | Spike): TileHazard => ({
+      type,
+      tile: h.tile,
+      phase: h.phase,
+      state: undefined,
+    });
+    flameCount = flames.length;
+    tileHazards = [
+      ...flames.map((f) => entry('flame', f)),
+      ...spikes.map((s) => entry('floorSpike', s)),
+    ];
+  };
+  setTileHazards(initialFlames, initialSpikes);
+  /** What `flames()` and `spikes()` return: reused, so the per-frame calls allocate no array. */
   const flamesNow: FlameNow[] = [];
+  const spikesNow: SpikeNow[] = [];
   let blades: readonly Blade[] = initialBlades;
   let death: Death | null = null;
   let diedAtMs: number | null = null;
@@ -307,8 +364,10 @@ export function createSim({
   const levelMs = () => (levelStartMs === null ? 0 : (levelEndMs ?? now()) - levelStartMs);
   const inGrace = () => now() + TIME_EPSILON < graceUntilMs;
   const killable = () => machine.state === 'playing' && !death && !inGrace() && !self.ignoreHazards;
+  const lethal = (h: TileHazard) => h.state === TILE_HAZARD_KINDS[h.type].lethal;
+  /** The first whole-tile hazard lethal on `t` right now, if any. */
   const lethalAt = (t: GridPos) =>
-    flames.some((f, i) => f.tile.col === t.col && f.tile.row === t.row && flameStates[i] === 'on');
+    tileHazards.find((h) => h.tile.col === t.col && h.tile.row === t.row && lethal(h));
 
   const kill = (hazard: SimEvents['died']['hazard']) => {
     const spot = self.heroPosition(0);
@@ -324,17 +383,16 @@ export function createSim({
     self.dropKey();
   };
 
-  /** Advance every flame to the current hazard clock; a go-live re-checks its occupant. */
-  const updateFlames = () => {
+  /** Advance every whole-tile hazard to the current hazard clock; a go-live re-checks its occupant. */
+  const updateTileHazards = () => {
     const t = levelMs();
-    flames.forEach((f, i) => {
-      const next = flameState(t, f.phase);
-      const was = flameStates[i];
-      flameStates[i] = next;
-      if (next !== 'on' || was === 'on' || was === undefined) return;
-      emit('hazardLive', { tile: { ...f.tile }, world: at(f.tile), type: 'flame' });
-      if (killable() && f.tile.col === tile.col && f.tile.row === tile.row) kill('flame');
-    });
+    for (const h of tileHazards) {
+      const was = h.state;
+      h.state = TILE_HAZARD_KINDS[h.type].clock(t, h.phase).state;
+      if (!lethal(h) || was === h.state || was === undefined) continue;
+      emit('hazardLive', { tile: { ...h.tile }, world: at(h.tile), type: h.type });
+      if (killable() && h.tile.col === tile.col && h.tile.row === tile.row) kill(h.type);
+    }
   };
 
   /** Contact: does any blade's outline touch the hero's capsule where it is this tick? */
@@ -348,9 +406,10 @@ export function createSim({
     });
   };
 
-  const resetFlames = () => {
+  /** Settle every whole-tile hazard's state at the current clock, firing no go-live. */
+  const resetTileHazards = () => {
     const t = levelMs();
-    flameStates = flames.map((f) => flameState(t, f.phase));
+    for (const h of tileHazards) h.state = TILE_HAZARD_KINDS[h.type].clock(t, h.phase).state;
   };
 
   /** The death timers: respawn at `gone`, unlock at `unlock`. True while still locked. */
@@ -369,8 +428,9 @@ export function createSim({
 
   const land = () => {
     emit('landed', { tile: { ...tile }, world: at(tile) });
-    if (killable() && lethalAt(tile)) {
-      kill('flame');
+    const hazard = killable() ? lethalAt(tile) : undefined;
+    if (hazard) {
+      kill(hazard.type);
       return;
     }
     for (const hit of pickups.land(tile)) {
@@ -426,10 +486,10 @@ export function createSim({
       }
       ticks++;
       if (updateDeath()) {
-        updateFlames();
+        updateTileHazards();
         return;
       }
-      updateFlames();
+      updateTileHazards();
       if (death) return; // a go-live killed the hero this tick
       if (killable() && bladeHit()) {
         kill('blade');
@@ -499,9 +559,9 @@ export function createSim({
       chainStartMs = null;
       levelStartMs = null;
       levelEndMs = null;
-      flames = level.flames ?? [];
+      setTileHazards(level.flames ?? [], level.spikes ?? []);
       blades = level.blades ?? [];
-      resetFlames();
+      resetTileHazards();
       death = null;
       diedAtMs = null;
       graceUntilMs = -Infinity;
@@ -509,19 +569,44 @@ export function createSim({
       input.clear();
     },
     flames: () => {
-      // One array, refilled per call (the flame view reads it every frame).
+      // One array, refilled per call (the flame view reads it every frame). The clock is
+      // the rule's: `levelMs` moves only on ticks, so this is the state the last tick set.
       const t = levelMs();
-      flamesNow.length = flames.length;
-      for (let i = 0; i < flames.length; i++) {
-        const f = flames[i];
+      flamesNow.length = flameCount;
+      for (let i = 0; i < flameCount; i++) {
+        const f = tileHazards[i];
         if (!f) continue;
         const now = (flamesNow[i] ??= { tile: f.tile, phase: 0, state: 'off', intoMs: 0 });
+        const c = flameClock(t, f.phase);
         now.tile = f.tile;
         now.phase = f.phase;
-        now.state = flameStates[i] ?? 'off';
-        now.intoMs = flameClock(t, f.phase).intoMs;
+        now.state = c.state;
+        now.intoMs = c.intoMs;
       }
       return flamesNow;
+    },
+    spikes: () => {
+      const t = levelMs();
+      const count = tileHazards.length - flameCount;
+      spikesNow.length = count;
+      for (let i = 0; i < count; i++) {
+        const s = tileHazards[flameCount + i];
+        if (!s || s.type === 'flame') continue;
+        const now = (spikesNow[i] ??= {
+          kind: s.type,
+          tile: s.tile,
+          phase: 0,
+          state: 'off',
+          intoMs: 0,
+        });
+        const c = spikeClock(t, s.phase);
+        now.kind = s.type;
+        now.tile = s.tile;
+        now.phase = s.phase;
+        now.state = c.state;
+        now.intoMs = c.intoMs;
+      }
+      return spikesNow;
     },
     blades: () => {
       const t = levelMs();
@@ -539,6 +624,6 @@ export function createSim({
     keyVisible: (index) => pickups.keyVisible(index),
     coinVisible: (index) => pickups.coinVisible(index),
   };
-  resetFlames();
+  resetTileHazards();
   return self;
 }

@@ -38,6 +38,38 @@ describe('look', () => {
     expect(look.lights.poolSlots).toBe(4);
   });
 
+  it('holds the spike look preset (map ticket 07), less the rejected floor decal', () => {
+    expect({ ...look.spike }).toEqual({
+      floorHeight: 1.25,
+      floorGrid: 4,
+      floorConeRadius: 0.115,
+      plateSize: 1.76,
+      frameWidth: 0.07,
+      frameHeight: 0.07,
+      frameHeat: 0.55,
+      heatWhileUp: 0.3,
+      wallPerSide: 6,
+      wallLow: 0.35,
+      wallHigh: 1,
+      wallReach: 0.95,
+      wallConeRadius: 0.08,
+      wallStagger: 0.16,
+      slotHeat: 1.6,
+      peek: 0.1,
+      peekMs: 120,
+      offProud: 0.015,
+      popMs: 120,
+      popOvershoot: 1.4,
+      sinkMs: 120,
+      coolMs: 470,
+      rumble: 0.05,
+      rumbleHz: 22,
+      dustCount: 19,
+      dustSize: 0.25,
+      dustLifeMs: 1010,
+    });
+  });
+
   it('registers every section with the panel registry', () => {
     const names = lookSections().map((s) => s.name);
     for (const name of Object.keys(look)) expect(names).toContain(name);
