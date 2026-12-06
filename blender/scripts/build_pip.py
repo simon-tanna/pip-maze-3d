@@ -12,7 +12,7 @@ The character contract (3d-slice ticket 06, m1 ticket 10):
 
 Ticket 11 (the fidelity pass) froze the bone names and parents, the root, and the slot
 names for ticket 15; tests/unit/pip-glb.test.ts pins them. Look-dev renders of this build:
-blender/scripts/render_pip.py.
+blender/scripts/render_character.py (pnpm assets:render pip).
 Run: pnpm assets:build (every builder) -> public/models/characters/pip.glb
 """
 
@@ -22,17 +22,25 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import bmesh  # noqa: E402
 import bpy  # noqa: E402
-from mathutils import Euler, Matrix, Vector  # noqa: E402
 
+from lib.character import (  # noqa: E402
+    about,
+    action,
+    blob,
+    box,
+    build_armature,
+    cylinder,
+    join,
+    mirrored,
+    reset_scene,
+    skin,
+    span,
+)
 from lib.gltf import export_glb  # noqa: E402
-from lib.palette import rgba  # noqa: E402
 from lib.paths import MODELS_DIR  # noqa: E402
 
 OUT = MODELS_DIR / "characters" / "pip.glb"
-FPS = 24
-BONE_LENGTH = 0.08  # every bone points up (+Z) from its pivot, so local X is world X
 
 # Rest-pose shaping (ticket 11). The arms hang in a slight A-pose, and the hat sits back on
 # the head, tipped up at the front, so the face reads under the brim from the 66 deg game
@@ -72,113 +80,6 @@ BONES: dict[str, tuple[list[float], str | None]] = {
     "leg_R": ([-0.12, 0.0, 0.28], "root"),
     "foot_R": ([-0.12, 0.0, 0.10], "leg_R"),
 }
-
-
-def reset_scene() -> None:
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.context.scene.render.fps = FPS
-
-
-_materials: dict[str, bpy.types.Material] = {}
-
-
-def material(name: str):
-    """One material per HERO_* palette key; the slot name is the colour."""
-    if name not in _materials:
-        mat = bpy.data.materials.new(name)
-        bsdf = mat.node_tree.nodes["Principled BSDF"]
-        bsdf.inputs["Base Color"].default_value = rgba(name)
-        bsdf.inputs["Roughness"].default_value = 0.8
-        _materials[name] = mat
-    return _materials[name]
-
-
-def about(pivot, rot) -> Matrix:
-    """Rotate by Euler `rot` (radians, XYZ) about the point `pivot`."""
-    p = Matrix.Translation(Vector(pivot))
-    return p @ Euler(rot, "XYZ").to_matrix().to_4x4() @ p.inverted()
-
-
-def _object(name: str, bm, bone: str, colour: str, xf: Matrix | None = None):
-    if xf is not None:
-        bmesh.ops.transform(bm, matrix=xf, verts=bm.verts)
-    mesh = bpy.data.meshes.new(name)
-    bm.to_mesh(mesh)
-    bm.free()
-    mesh.materials.append(material(colour))
-    obj = bpy.data.objects.new(name, mesh)
-    bpy.context.scene.collection.objects.link(obj)
-    group = obj.vertex_groups.new(name=bone)
-    group.add(list(range(len(mesh.vertices))), 1.0, "REPLACE")  # rigid: one bone, weight 1
-    return obj
-
-
-def box(name, lo, hi, bone, colour, bevel=0.0, *, taper=(1.0, 1.0), rot=None, xf=None):
-    """A box from Blender-space corner `lo` to `hi`, weighted to `bone`.
-
-    `taper` scales the top face's x and y about the box's axis (a jaw wider than the
-    crown, a coat flaring to the knee); `rot` turns the box about its own centre; `xf`
-    is a final world transform. Bevelled boxes shade smooth, like clay.
-    """
-    bm = bmesh.new()
-    bmesh.ops.create_cube(bm, size=1.0)
-    cx, cy = (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2
-    for v in bm.verts:
-        top = v.co.z > 0
-        v.co.x = lo[0] if v.co.x < 0 else hi[0]
-        v.co.y = lo[1] if v.co.y < 0 else hi[1]
-        v.co.z = lo[2] if v.co.z < 0 else hi[2]
-        if top:
-            v.co.x = cx + (v.co.x - cx) * taper[0]
-            v.co.y = cy + (v.co.y - cy) * taper[1]
-    if bevel > 0:
-        bmesh.ops.bevel(
-            bm, geom=bm.edges[:], offset=bevel, segments=3, affect="EDGES", clamp_overlap=True
-        )
-        for f in bm.faces:
-            f.smooth = True
-    if rot is not None:
-        centre = [(a + b) / 2 for a, b in zip(lo, hi)]
-        bmesh.ops.transform(bm, matrix=about(centre, rot), verts=bm.verts)
-    return _object(name, bm, bone, colour, xf)
-
-
-def cylinder(name, centre, z0, z1, r0, r1, bone, colour, segments=24, *, xf=None):
-    """A capped (truncated) cone from radius r0 at z0 to r1 at z1, smooth-sided."""
-    bm = bmesh.new()
-    bmesh.ops.create_cone(
-        bm, cap_ends=True, segments=segments, radius1=r0, radius2=r1, depth=z1 - z0
-    )
-    for v in bm.verts:
-        v.co.x += centre[0]
-        v.co.y += centre[1]
-        v.co.z += (z0 + z1) / 2
-    for f in bm.faces:
-        f.smooth = abs(f.normal.z) < 0.9  # sides smooth, caps flat
-    return _object(name, bm, bone, colour, xf)
-
-
-def blob(name, centre, radii, bone, colour, *, xf=None):
-    """A smooth ellipsoid (nose, buttons)."""
-    bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=10, radius=1.0)
-    for v in bm.verts:
-        v.co.x = centre[0] + v.co.x * radii[0]
-        v.co.y = centre[1] + v.co.y * radii[1]
-        v.co.z = centre[2] + v.co.z * radii[2]
-    for f in bm.faces:
-        f.smooth = True
-    return _object(name, bm, bone, colour, xf)
-
-
-def mirrored(side: str, x: float) -> float:
-    return x if side == "L" else -x
-
-
-def span(side: str, a: float, b: float) -> tuple[float, float]:
-    """The x interval [a, b] on Pip's `side`, ordered low to high."""
-    lo, hi = sorted((mirrored(side, a), mirrored(side, b)))
-    return lo, hi
 
 
 def build_limbs(s: str) -> list:
@@ -281,51 +182,6 @@ def build_mesh() -> list:
     return parts + build_coat() + build_head() + build_hat()
 
 
-def join(name: str, parts: list):
-    bpy.ops.object.select_all(action="DESELECT")
-    for p in parts:
-        p.select_set(True)
-    bpy.context.view_layer.objects.active = parts[0]
-    bpy.ops.object.join()
-    obj = parts[0]
-    obj.name = name
-    obj.data.name = name
-    # Face-area weighted normals: the big faces of a bevelled box shade flat and only the
-    # bevels round off (plain smooth shading smears every box face).
-    mod = obj.modifiers.new("weighted", "WEIGHTED_NORMAL")
-    mod.mode = "FACE_AREA"
-    mod.weight = 100
-    mod.keep_sharp = True
-    bpy.ops.object.modifier_apply(modifier=mod.name)
-    return obj
-
-
-def build_armature():
-    data = bpy.data.armatures.new("pip_rig")
-    arm = bpy.data.objects.new("pip_rig", data)
-    bpy.context.scene.collection.objects.link(arm)
-    bpy.context.view_layer.objects.active = arm
-    bpy.ops.object.mode_set(mode="EDIT")
-    for name, (head, parent) in BONES.items():
-        bone = data.edit_bones.new(name)
-        bone.head = head
-        bone.tail = (head[0], head[1], head[2] + BONE_LENGTH)
-        bone.roll = 0.0
-        bone.use_deform = True
-        if parent:
-            bone.parent = data.edit_bones[parent]
-    bpy.ops.object.mode_set(mode="OBJECT")
-    for pb in arm.pose.bones:
-        pb.rotation_mode = "XYZ"
-    return arm
-
-
-def skin(mesh, arm) -> None:
-    mesh.parent = arm
-    mod = mesh.modifiers.new("Armature", "ARMATURE")
-    mod.object = arm
-
-
 # Clips: {bone: {property: {frame: value}}}. Pose values are bone-local; every bone points
 # up, so local x is world x, local y is up (world z) and local z is backward (world -y).
 # A positive x rotation tips an upright bone's top forward and swings a hanging limb
@@ -376,33 +232,10 @@ WALK = {
 }
 
 
-def rest_pose(arm) -> None:
-    for pb in arm.pose.bones:
-        pb.location = [0, 0, 0]
-        pb.rotation_euler = [0, 0, 0]
-        pb.scale = [1, 1, 1]
-
-
-def action(arm, name: str, keys: dict):
-    act = bpy.data.actions.new(name)
-    act.use_fake_user = True  # zero-user actions are not saved, and the exporter can't see them
-    arm.animation_data.action = act
-    rest_pose(arm)
-    for bone, props in keys.items():
-        pb = arm.pose.bones[bone]
-        for prop, frames in props.items():
-            for frame, value in frames.items():
-                setattr(pb, prop, value)
-                pb.keyframe_insert(data_path=prop, frame=frame)
-    rest_pose(arm)
-    return act
-
-
 def build():
     """Build Pip in a fresh scene (export is separate, so tests can break the scene first)."""
     reset_scene()
-    _materials.clear()
-    arm = build_armature()
+    arm = build_armature("pip_rig", BONES)
     mesh = join("pip", build_mesh())
     skin(mesh, arm)
     arm.animation_data_create()

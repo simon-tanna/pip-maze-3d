@@ -1,26 +1,34 @@
-"""Look-dev renders of Pip (m1 ticket 11): a turnaround and a shot from the game camera.
+"""Look-dev renders of a character (m1 ticket 11, m2 ticket 15): a turnaround, a walk
+strip, a shot from the game camera and a pair shot.
 
-Builds Pip with build_pip.build() and renders, with EEVEE and the Khronos PBR Neutral view
-transform (the game's NeutralToneMapping):
+Builds the character with build_<name>.build() (Pip: build_pip.py) and renders, with EEVEE
+and the Khronos PBR Neutral view transform (the game's NeutralToneMapping):
   * <prefix>-front / -three-quarter / -side / -back: a studio turnaround on CREAM, lit by
     a SAND key from the upper left, an AMBIENT world fill and nothing warm;
   * <prefix>-walk: one walk cycle side-on, every other frame, left to right;
   * <prefix>-game: the full 1920x1080 frame from the in-game camera (look.camera: 7 m
     back, 15.7 m up, 57 deg vertical fov, so about a 66 deg pitch) over a FLOOR plane,
     lit like the chamber: a SAND key from the north-west at 57.5 deg, an AMBIENT /
-    FLOOR_DARK hemisphere, and the FIRE_HOT torch 1.6 m up, 0.9 m south of Pip
+    FLOOR_DARK hemisphere, and the FIRE_HOT torch 1.6 m up, 0.9 m south of the hero
     (look.lights.torchLeadSouth);
-  * <prefix>-game-zoom: Pip's pixels from that frame, cropped and enlarged 4x (nearest),
-    so the face can be judged at game scale.
+  * <prefix>-game-zoom: the character's pixels from that frame, cropped and enlarged 4x
+    (nearest), so the face can be judged at game scale;
+  * <prefix>-pair: the same frame and rig with the partner (default Pip) where the camera
+    chases the hero and the character one tile (TILE_SIZE) north of it, both in their
+    idle rest pose, facing south. For the mummy: the mummy one tile north of Pip.
 
 Light values mirror src/render/look/lights.ts by hand (Blender can't import TS); they are
 an approximation for comparing iterations, not a substitute for the in-game view.
 
-Run: pnpm assets:render <out_dir> <prefix>   (e.g. docs/art/m1 11-iter2)
+Run: pnpm assets:render <name> [out_dir] [prefix] [--pair <partner>]
+     defaults: out_dir docs/art/m2, prefix <name>, partner pip
+     (e.g. pnpm assets:render pip docs/art/m1 11-iter2)
 """
 
+import importlib
 import math
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -30,13 +38,15 @@ import numpy as np  # noqa: E402
 from bpy_extras.object_utils import world_to_camera_view  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
-from build_pip import build  # noqa: E402
+from lib.kit import TILE_SIZE  # noqa: E402
 from lib.palette import rgb, rgba  # noqa: E402
+from lib.paths import REPO_ROOT  # noqa: E402
 
-# Turnaround yaw of Pip (degrees about +Z) per shot; the camera stays on the -Y side.
+# Turnaround yaw of the character (degrees about +Z) per shot; the camera stays on the -Y side.
 TURNAROUND = {"front": 0.0, "three-quarter": 35.0, "side": 90.0, "back": 180.0}
-SHOTS = (*TURNAROUND, "walk", "game", "game-zoom")
+SHOTS = (*TURNAROUND, "walk", "game", "game-zoom", "pair")
 WALK_FRAMES = range(0, 16, 2)  # one cycle of the 16-frame walk, every other frame
+DEFAULT_OUT = REPO_ROOT / "docs" / "art" / "m2"
 
 # look.camera and look.lights defaults (src/render/look/*.ts).
 CAMERA_BACK, CAMERA_UP, CAMERA_FOV_DEG = 7.0, 15.7, 57.0
@@ -146,8 +156,8 @@ def _composite(path: Path, backdrop: str) -> None:
     bpy.data.images.remove(img)
 
 
-def _pip_bounds_ndc(scene, cam, mesh) -> tuple[float, float, float, float]:
-    """Pip's projected bounds in camera-normalised coords (0..1, y up)."""
+def _bounds_ndc(scene, cam, mesh) -> tuple[float, float, float, float]:
+    """A mesh's projected bounds in camera-normalised coords (0..1, y up)."""
     deps = bpy.context.evaluated_depsgraph_get()
     ev = mesh.evaluated_get(deps)
     data = ev.to_mesh()
@@ -203,15 +213,60 @@ def _render(scene, cam, path: Path) -> None:
     bpy.ops.render.render(write_still=True)
 
 
-def render_all(out_dir: Path, prefix: str, *, scale: float = 1.0, samples: int = 32) -> dict:
-    """Render every shot in SHOTS to out_dir/<prefix>-<shot>.png; returns measurements."""
+def _builder(name: str):
+    """build_<name>.build: builds the character in a fresh scene, returns (armature, mesh)."""
+    return importlib.import_module(f"build_{name}").build
+
+
+def _stash(name: str, path: Path) -> None:
+    """Build character `name` and write its armature and mesh (with their materials and
+    actions) to a library .blend, to append after the main build resets the scene."""
+    arm, mesh = _builder(name)()
+    bpy.data.libraries.write(str(path), {arm, mesh}, fake_user=True)
+
+
+def _append(path: Path):
+    """Link the stashed character into the scene; returns (armature, mesh)."""
+    with bpy.data.libraries.load(str(path), link=False) as (src, dst):
+        dst.objects = list(src.objects)
+    arm = mesh = None
+    for obj in dst.objects:
+        bpy.context.scene.collection.objects.link(obj)
+        if obj.type == "ARMATURE":
+            arm = obj
+        elif obj.type == "MESH":
+            mesh = obj
+    return arm, mesh
+
+
+def render_all(
+    name: str,
+    out_dir: Path,
+    prefix: str,
+    *,
+    partner: str = "pip",
+    scale: float = 1.0,
+    samples: int = 32,
+) -> dict:
+    """Render every shot in SHOTS of character `name` to out_dir/<prefix>-<shot>.png.
+
+    Returns measurements: the character's height in the 1080p game shot, and both
+    characters' projected bounds in the pair shot (camera-normalised, y up).
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
-    arm, mesh = build()
+    with tempfile.TemporaryDirectory() as tmp:
+        stash = Path(tmp) / "partner.blend"
+        _stash(partner, stash)  # first: the main build starts from a fresh scene
+        arm, mesh = _builder(name)()
+        return _render_shots(arm, mesh, stash, out_dir, prefix, scale, samples)
+
+
+def _render_shots(arm, mesh, stash: Path, out_dir: Path, prefix: str, scale, samples) -> dict:
     scene = bpy.context.scene
     scene.frame_set(0)
     _engine(scene, scale, samples)
 
-    # Turnaround: studio light, Pip turns on the spot, the camera holds.
+    # Turnaround: studio light, the character turns on the spot, the camera holds.
     scene.render.resolution_x, scene.render.resolution_y = 768, 1024
     _world(scene, "AMBIENT", "AMBIENT", 1.2)
     key = _light("key", "SUN", "KEY", 4.5, (0, 0, 10), _sun_rotation(-140.0, 50.0))
@@ -261,14 +316,43 @@ def render_all(out_dir: Path, prefix: str, *, scale: float = 1.0, samples: int =
     cam = _camera("game", [0.0, -CAMERA_BACK, CAMERA_UP], [0.0, 0.0, 0.0], CAMERA_FOV_DEG)
     game = out_dir / f"{prefix}-game.png"
     _render(scene, cam, game)
-    bounds = _pip_bounds_ndc(scene, cam, mesh)
+    bounds = _bounds_ndc(scene, cam, mesh)
     _zoom(game, out_dir / f"{prefix}-game-zoom.png", bounds)
-    return {"game_height_px_1080": (bounds[3] - bounds[1]) * 1080}
+
+    # Pair shot: the partner stays where the camera chases the hero, and the character
+    # steps a tile north (three's north is -z, Blender +Y).
+    _, partner_mesh = _append(stash)
+    arm.location = (0.0, TILE_SIZE, 0.0)
+    scene.frame_set(0)
+    _render(scene, cam, out_dir / f"{prefix}-pair.png")
+    return {
+        "game_height_px_1080": (bounds[3] - bounds[1]) * 1080,
+        "pair_character_ndc": _bounds_ndc(scene, cam, mesh),
+        "pair_partner_ndc": _bounds_ndc(scene, cam, partner_mesh),
+    }
+
+
+def _parse(argv: list[str]) -> tuple[str, Path, str, str]:
+    """<name> [out_dir] [prefix] [--pair <partner>] -> (name, out_dir, prefix, partner)."""
+    usage = "usage: pnpm assets:render <name> [out_dir] [prefix] [--pair <partner>]"
+    argv = list(argv)
+    partner = "pip"
+    if "--pair" in argv:
+        i = argv.index("--pair")
+        if i + 1 >= len(argv):
+            raise SystemExit(usage)
+        partner = argv[i + 1]
+        del argv[i : i + 2]
+    if not 1 <= len(argv) <= 3:
+        raise SystemExit(usage)
+    name = argv[0]
+    out_dir = Path(argv[1]) if len(argv) > 1 else DEFAULT_OUT
+    prefix = argv[2] if len(argv) > 2 else name
+    return name, out_dir, prefix, partner
 
 
 if __name__ == "__main__":
-    argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    if len(argv) != 2:
-        raise SystemExit("usage: pnpm assets:render <out_dir> <prefix>")
-    report = render_all(Path(argv[0]), argv[1])
-    print(f"[render] Pip is {report['game_height_px_1080']:.0f} px tall at 1080p")
+    name, out_dir, prefix, partner = _parse(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else [])
+    report = render_all(name, out_dir, prefix, partner=partner)
+    print(f"[render] {name} is {report['game_height_px_1080']:.0f} px tall at 1080p")
+    print(f"[render] wrote {', '.join(SHOTS)} to {out_dir}/{prefix}-*.png")
