@@ -52,12 +52,13 @@ function bannedTiles(level: Level): Set<string> {
 }
 
 describe('planDecor', () => {
-  it('matches v2 tile for tile and kind for kind, outside the spawn zone', () => {
+  it('matches v2 tile for tile and kind for kind, outside the spawn zone and wall spikes', () => {
     // Fixture: v2's planDecor(map, levelSeed, avoid) with Game.js's avoid set. The spawn
-    // zone is the one 3D addition.
+    // zone and wall spikes (ADR 0003) are the 3D additions.
     for (const { index, seed, decor } of v2) {
       const level = generateLevel(index, seed);
       const spawn = tilesWithin(level.map, startTile(level.map), SPAWN_SAFE_RADIUS);
+      for (const t of level.traps) if (t.type === 'wallSpike') spawn.add(key(t));
       const expected = decor.filter((d) => !spawn.has(key(d)));
       expect(expected.length, `level ${index} seed ${seed}`).toBeGreaterThan(10);
       const got = planDecor(level, seed).map(({ col, row, kind }) => ({ col, row, kind }));
@@ -154,6 +155,44 @@ describe('planProps', () => {
     expect(planDecor(level, 42, 1, everywhere)).toEqual([]);
     expect(planCurtains(level, 42, 1, everywhere)).toEqual([]);
     expect(planDecor(level, 42, undefined, decorAvoid(level))).toEqual(planDecor(level, 42));
+  });
+});
+
+/** Levels 2–4 with every prop rolled at chance 1, and their wall spikes. */
+const WALL_SPIKE_LEVELS = [2, 3, 4].flatMap((index) =>
+  SEEDS.slice(0, 10).map((seed) => {
+    const level = generateLevel(index, seed);
+    const wallSpikes = level.traps.filter((t) => t.type === 'wallSpike');
+    return { index, seed, level, wallSpikes };
+  }),
+);
+
+describe('props and wall spikes', () => {
+  it('has wall spikes to check', () => {
+    expect(WALL_SPIKE_LEVELS.every((l) => l.wallSpikes.length > 0)).toBe(true);
+  });
+
+  it('keeps decor, spans and curtains off every wall spike', () => {
+    for (const { index, seed, level, wallSpikes } of WALL_SPIKE_LEVELS) {
+      const props = [
+        ...planDecor(level, seed, 1),
+        ...planSpans(level, seed, 1),
+        ...planCurtains(level, seed, 1),
+      ].map(key);
+      for (const w of wallSpikes) {
+        expect(props.includes(key(w)), `${index}/${seed} ${key(w)}`).toBe(false);
+      }
+    }
+  });
+
+  it('keeps spans and curtains off the tile south of every wall spike', () => {
+    for (const { index, seed, level, wallSpikes } of WALL_SPIKE_LEVELS) {
+      const vines = [...planSpans(level, seed, 1), ...planCurtains(level, seed, 1)].map(key);
+      for (const w of wallSpikes) {
+        const south = tileKey(w.col, w.row + 1);
+        expect(vines.includes(south), `${index}/${seed} south of ${key(w)}`).toBe(false);
+      }
+    }
   });
 });
 

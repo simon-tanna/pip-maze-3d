@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Level } from '@core/generator';
+import type { GeneratedLevel, Level } from '@core/generator';
 import type { WorldXZ } from '@core/grid';
 import { tileToWorld } from '@core/grid';
 import { levelBlades } from '@core/blade';
@@ -46,12 +46,16 @@ function setup({
   precompile = () => Promise.resolve(),
   generate = (index: number) => (index === 0 ? LEVEL_A : LEVEL_B),
   lastLevel,
+  dev,
+  warn,
 }: {
   lastLevel?: number;
+  dev?: boolean | undefined;
+  warn?: (message: string) => void;
   run?: RunStart;
   reduced?: boolean;
   precompile?: () => Promise<void>;
-  generate?: (index: number, seed: number) => Level;
+  generate?: (index: number, seed: number) => Level | GeneratedLevel;
 } = {}) {
   const machine = createGameState();
   const sim = createSim({ map: LEVEL_A.map, machine, session: createSession() });
@@ -87,6 +91,8 @@ function setup({
     reducedMotion: () => reduced,
     generate,
     ...(lastLevel === undefined ? {} : { lastLevel }),
+    ...(dev === undefined ? {} : { dev }),
+    ...(warn === undefined ? {} : { warn }),
     onRun: (r) => runs.push(r),
     onError: (e) => errors.push(e),
   });
@@ -143,6 +149,47 @@ async function playing(opts?: Parameters<typeof setup>[0]) {
 }
 
 describe('the director', () => {
+  describe('a level whose wall spikes were dropped', () => {
+    const DROPPED: GeneratedLevel = { ...LEVEL_A, wallSpikesDropped: true };
+
+    it('fails the build in dev (and by default, so tests catch it)', async () => {
+      for (const dev of [true, undefined]) {
+        const warnings: string[] = [];
+        const g = setup({ generate: () => DROPPED, warn: (m) => warnings.push(m), dev });
+        g.director.start();
+        await g.flush();
+        expect(g.machine.state).toBe('failed');
+        expect(String(g.errors[0])).toMatch(/level 0 seed 42.*wall spikes/);
+        expect(g.builds).toEqual([]);
+        expect(warnings).toEqual([]);
+      }
+    });
+
+    it('warns in production and plays the level without them', async () => {
+      const warnings: string[] = [];
+      const g = await playing({
+        generate: () => DROPPED,
+        warn: (m) => warnings.push(m),
+        dev: false,
+      });
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toMatch(/level 0 seed 42.*wall spikes/);
+      expect(g.errors).toEqual([]);
+      expect(g.builds.map((b) => b.index)).toEqual([0]);
+    });
+
+    it('stays quiet when nothing was dropped', async () => {
+      const warnings: string[] = [];
+      const g = await playing({
+        generate: () => ({ ...LEVEL_A, wallSpikesDropped: false }),
+        warn: (m) => warnings.push(m),
+        dev: false,
+      });
+      expect(warnings).toEqual([]);
+      expect(g.errors).toEqual([]);
+    });
+  });
+
   it('loads each level’s flames and blades into the sim, phases seeded from the level seed', async () => {
     const traps: Level['traps'] = [
       { type: 'blade', col: 1, row: 1 },

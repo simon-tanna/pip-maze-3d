@@ -13,12 +13,13 @@ import {
 import { tileKey } from '@core/grid';
 import baseline from '../fixtures/generator-baseline.json';
 import coinsRoute from '../fixtures/generator-coins-route.json';
+import wallSpikes from '../fixtures/generator-wall-spikes.json';
 
 // v2's own seed set for property tests (tests/generator-coins.test.mjs).
 const SEEDS = Array.from({ length: 60 }, (_, n) => n * 7919 + 1);
 
 describe('generateLevel parity with v2', () => {
-  it('keeps every baseline seed’s maze, keys, traps and exit, field for field', () => {
+  it('keeps every baseline seed’s maze, keys, traps and exit, field for field, wall spikes aside', () => {
     expect(baseline).toHaveLength(72);
     for (const b of baseline) {
       const l = generateLevel(b.i, b.seed);
@@ -27,7 +28,7 @@ describe('generateLevel parity with v2', () => {
           map: l.map,
           key: l.key,
           key2: l.key2,
-          traps: l.traps,
+          traps: l.traps.filter((t) => t.type !== 'wallSpike'),
           exitCol: l.exitCol,
           exitRow: l.exitRow,
         },
@@ -51,6 +52,22 @@ describe('generateLevel parity with v2', () => {
       expect(fair.fair, `level ${f.i} seed ${f.seed}`).toBe(true);
       expect(l.coins, `coins, level ${f.i} seed ${f.seed}`).toEqual(f.coins);
       expect(fair.fair && fair.route, `route, level ${f.i} seed ${f.seed}`).toEqual(f.route);
+    }
+  });
+});
+
+describe('generateLevel wall spikes', () => {
+  it('places the pinned wall spikes, axis included, on levels 2–4 of every baseline seed', () => {
+    expect(wallSpikes).toHaveLength(24);
+    for (const f of wallSpikes) {
+      const l = generateLevel(f.i, f.seed);
+      const where = `level ${f.i} seed ${f.seed}`;
+      expect(l.wallSpikesDropped, where).toBe(false);
+      expect(f.wallSpikes.length, where).toBeGreaterThan(0);
+      expect(
+        l.traps.filter((t) => t.type === 'wallSpike'),
+        where,
+      ).toEqual(f.wallSpikes);
     }
   });
 });
@@ -96,7 +113,7 @@ describe('generateLevel', () => {
         }
       }
     }
-  });
+  }, 30_000); // 540 levels: slow on a loaded machine
 });
 
 describe('isFair', () => {

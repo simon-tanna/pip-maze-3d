@@ -12,7 +12,7 @@
  * `main.ts` wires the implementations.
  */
 import { generateLevel } from '@core/generator';
-import type { Level } from '@core/generator';
+import type { GeneratedLevel, Level } from '@core/generator';
 import type { WorldXZ } from '@core/grid';
 import { levelBlades } from '@core/blade';
 import { levelFlames, levelSpikes } from '@core/hazards';
@@ -105,7 +105,14 @@ export interface DirectorOptions {
   drawSeed(): number;
   reducedMotion(): boolean;
   /** Level generation (default `generateLevel`). */
-  generate?(index: number, seed: number): Level;
+  generate?(index: number, seed: number): Level | GeneratedLevel;
+  /**
+   * Dev and tests (the default): a level whose wall spikes the generator dropped
+   * (`wallSpikesDropped`) fails the build. Production (`false`): it warns and plays on.
+   */
+  dev?: boolean;
+  /** Where the production warning goes (default `console.warn`). */
+  warn?(message: string): void;
   /** Index of the last level; its chest ends the slice. */
   lastLevel?: number;
   /** A restart began a new run (unpinned: a fresh base seed). */
@@ -136,6 +143,8 @@ export function createDirector(opts: DirectorOptions): Director {
   const { machine, sim, view, transition, cameraRig } = opts;
   const generate = opts.generate ?? generateLevel;
   const lastLevel = opts.lastLevel ?? SLICE_LEVELS - 1;
+  const dev = opts.dev ?? true;
+  const warn = opts.warn ?? ((message: string) => console.warn(message));
   let run = opts.run;
   let levelIndex = run.level;
   let level: Level | null = null;
@@ -163,7 +172,13 @@ export function createDirector(opts: DirectorOptions): Director {
     ready = false;
     try {
       const seed = seedForLevel(run, index);
-      level = generate(index, seed);
+      const generated = generate(index, seed);
+      if ('wallSpikesDropped' in generated && generated.wallSpikesDropped) {
+        const message = `level ${index} seed ${seed}: the wall spike pass made the level unfair, so its wall spikes were dropped`;
+        if (dev) throw new Error(message);
+        warn(message);
+      }
+      level = generated;
       sim.load({
         ...level,
         flames: levelFlames(level.traps, seed),
