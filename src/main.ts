@@ -14,6 +14,7 @@ import { createDirector, createGameState } from '@game/state';
 import type { GameState } from '@game/state';
 import { BLADE_MODEL } from '@render/blade-kit';
 import { createBladesView } from '@render/blades';
+import { createSpikesView } from '@render/spikes';
 import { createCameraRig } from '@render/camera-rig';
 import { createChamberView } from '@render/chamber';
 import { CHAMBER_KIT } from '@render/chamber-kit';
@@ -194,6 +195,8 @@ async function boot(shell: Shell): Promise<void> {
   scene.add(flames.group);
   const blades = createBladesView(bladeKit, scene.environment);
   scene.add(blades.group);
+  const spikes = createSpikesView({ truth: import.meta.env.DEV });
+  scene.add(spikes.group);
   const hero = createHeroView(pip, { reducedMotion: () => reducedMotion.matches });
   scene.add(hero.object);
   // Dust, puffs and sparkles on the sim's events, and the death shake.
@@ -251,6 +254,7 @@ async function boot(shell: Shell): Promise<void> {
   levels.add({ build: ({ seed }) => fx.build(seed), teardown: () => fx.teardown() });
   levels.add({ build: () => flames.build(sim.flames()), teardown: () => flames.teardown() });
   levels.add({ build: () => blades.build(sim.blades()), teardown: () => blades.teardown() });
+  levels.add({ build: () => spikes.build(sim.spikes()), teardown: () => spikes.teardown() });
   levels.add({
     build: ({ index }) => hud.level({ index, requiredKeys: sim.snapshot().requiredKeys }),
   });
@@ -275,6 +279,7 @@ async function boot(shell: Shell): Promise<void> {
     pickups.update(sim, timeMs);
     flames.update(sim.flames(), { timeMs, levelMs: sim.levelAt(alpha), hero: h.position }); // before the rig: the bench wins
     blades.update(sim.blades());
+    spikes.update(sim.spikes());
     fx.update(timeMs);
     for (const f of devFrame) f();
     hud.update(timeMs);
@@ -342,7 +347,7 @@ async function boot(shell: Shell): Promise<void> {
     const { createDevSim } = await import('@game/dev-sim');
     const { createBladeZone } = await import('@render/blade-zone');
     mountDevTools(stats);
-    // G: the ground truth (the hazards prototype's): lethal flame tiles and each blade's
+    // G: the ground truth (the hazards prototype’s): lethal flame and spike tiles, each blade’s
     // contact segments, drawn from the same core test the simulation runs.
     const zone = createBladeZone();
     scene.add(zone.group);
@@ -352,6 +357,7 @@ async function boot(shell: Shell): Promise<void> {
       if (e.code !== 'KeyG' || e.repeat) return;
       flames.showTruth = !flames.showTruth;
       zone.show = flames.showTruth;
+      spikes.showTruth = flames.showTruth;
     });
     Object.assign(window, {
       __game: {
@@ -378,6 +384,7 @@ async function boot(shell: Shell): Promise<void> {
         pickupsView: pickups,
         flames,
         blades,
+        spikes,
         bladeZone: zone,
         hero: hero.object,
         heroView: hero,

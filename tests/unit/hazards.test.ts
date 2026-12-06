@@ -167,7 +167,9 @@ describe('spike phases', () => {
     expect(traps.length).toBeGreaterThan(0);
     expect(spikes.map((s) => s.tile)).toEqual(traps.map((t) => ({ col: t.col, row: t.row })));
     for (const s of spikes) {
-      expect(s.phase).toBe(Math.floor(tileRng(seed, s.tile.col + 1000, s.tile.row + 1000)() * 4800));
+      expect(s.phase).toBe(
+        Math.floor(tileRng(seed, s.tile.col + 1000, s.tile.row + 1000)() * 4800),
+      );
       expect(s.phase).toBeLessThan(4800);
     }
   });

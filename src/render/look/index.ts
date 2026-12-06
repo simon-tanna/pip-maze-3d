@@ -18,6 +18,7 @@ import { pickups } from './pickups';
 import { post } from './post';
 import { lookRegistry } from './registry';
 import { renderer } from './renderer';
+import { spike } from './spike';
 
 export { KEY_SHADOW_MAP_SIZE } from './lights';
 export type { LookRange, LookSection, LookValues } from './registry';
@@ -32,6 +33,7 @@ export const look = {
   hero,
   flame,
   blade,
+  spike,
   pickups,
   fx,
   hud,
