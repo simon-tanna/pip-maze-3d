@@ -9,7 +9,7 @@ Spec: [Milestone 2, spikes, dual keys and the first mummy](../spec.md)
 
 **Blocked by:** 07
 
-**Status:** ready-for-agent
+**Status:** ready-for-agent (agent-complete on `ticket/09-kill-order`, not yet merged; see `../run.md`)
 
 - [ ] Unit tests: a chest landing on the same tick as a go-live or blade contact resolves as death; a key landing on the same tick as a contact kill isn't collected; a hazard kill records no `from`
 - [ ] M1's chest/death and blade-before-landing tests stay green

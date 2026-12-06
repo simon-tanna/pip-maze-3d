@@ -10,7 +10,7 @@ Spec: [Milestone 2, spikes, dual keys and the first mummy](../spec.md)
 
 **Blocked by:** 07
 
-**Status:** ready-for-agent
+**Status:** ready-for-agent (agent-complete on `ticket/13-floor-spike-look`, not yet merged; awaiting human sign-off after merge; see `../run.md`)
 
 - [ ] A Vitest GLB check: the nodes exist, the materials are palette keys, and the sizes match the preset
 - [ ] Off reads cold and safe next to an up tile (check the captures)
