@@ -22,8 +22,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bpy  # noqa: E402
 
-from build_pip import build, reset_scene  # noqa: E402
+from build_pip import build  # noqa: E402
 from export_all import export_all  # noqa: E402
+from lib.character import reset_scene  # noqa: E402
 
 
 def save(path: Path) -> None:
