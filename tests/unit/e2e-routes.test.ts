@@ -146,7 +146,7 @@ describe('shared e2e routes', () => {
     if (!detour) throw new Error('LEVEL_3 has no keyToFlame');
     const level = generateLevel(3, LEVEL_3.seed);
     const g = play(level);
-    expect(g.walk(routeMoves(LEVEL_3, 'key'))).toEqual(['spike@7,5']);
+    expect(g.walk(routeMoves(LEVEL_3, 'key'))).toEqual(['wallSpike@4,5', 'spike@7,5']);
     const before = g.events.length;
     expect(g.walk(detour.moves)).toEqual([]);
     expect(g.events.slice(before)).toEqual([]); // no pickup on the way

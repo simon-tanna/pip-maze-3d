@@ -314,6 +314,8 @@ async function boot(shell: Shell): Promise<void> {
     drawSeed,
     reducedMotion: () => reducedMotion.matches,
     ...(lastLevel === undefined ? {} : { lastLevel }),
+    // A level that lost its wall spikes to the fairness check fails dev, warns in production.
+    dev: import.meta.env.DEV,
     onRun: logRun,
     onError: shell.showError,
   });
