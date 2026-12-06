@@ -34,14 +34,19 @@ In a live blind spot (a straight corridor, mummy 5 tiles south), the alert and m
 An aware mummy (alert, chase or search) whose eyes are off-screen gets a DOM marker pinned to the canvas edge, on the ray from the screen centre toward the mummy: the pop's mark (`!` for alert and chase, `?` for search) upright, with a chevron pointing out at it. Same styling as the pops: display font, `CURSE` fill, 5 px `INK` stroke. It shows while the mummy stays aware and off-screen and hands over to the in-world pop and eyes once the mummy is in frame. Patrolling mummies get no marker: an unaware mummy isn't a threat yet, and v2 had no radar.
 
 ```json
-{ "edgeInset": 34, "edgeSize": 34, "edgeStates": ["alert", "chase", "search"], "edgePatrolTiles": 0 }
+{
+  "edgeInset": 34,
+  "edgeSize": 34,
+  "edgeStates": ["alert", "chase", "search"],
+  "edgePatrolTiles": 0
+}
 ```
 
 `edgeSize` matches `popSize` (34). The prototype's 30 px read but was on the small side at 1600×900.
 
 Rejected:
 
-- **Threat lead** (the camera focus leans toward an aware mummy: 45%, capped at 4 m, 350 ms smoothing). It brings the mummy into frame, but it puts the camera about 3 m *south* of a mummy chasing north. The mummy shows the back of its head and its `CURSE` eyes vanish (one pixel), so the fix kills the readout it was meant to show. It also moves a fixed-yaw camera on its own, against ticket 01's calm framing and reduced motion.
+- **Threat lead** (the camera focus leans toward an aware mummy: 45%, capped at 4 m, 350 ms smoothing). It brings the mummy into frame, but it puts the camera about 3 m _south_ of a mummy chasing north. The mummy shows the back of its head and its `CURSE` eyes vanish (one pixel), so the fix kills the readout it was meant to show. It also moves a fixed-yaw camera on its own, against ticket 01's calm framing and reduced motion.
 - **South bias** (a fixed 2 m focus shift south). It fixes the blind spot by costing north lookahead on every frame for a 1.2% case. It has the same back-of-head problem in the bottom band.
 - **Nothing:** defensible on danger alone, but it drops the telegraph.
 
@@ -54,4 +59,3 @@ At the far (north) edge, 5 tiles out on the frame's top rows, the 1.85 eyes satu
 ### Back onto other tickets
 
 - [What is the mummy in 3D?](04-mummy-in-3d.md): "off-screen pops aren't shown" is amended. Aware off-screen mummies get edge markers instead.
-
