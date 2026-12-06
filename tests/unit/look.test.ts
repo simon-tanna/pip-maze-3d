@@ -35,7 +35,7 @@ describe('look', () => {
     expect(look.renderer.msaaSamples).toBe(4);
     expect(look.lights.keyElevationDeg).toBeGreaterThanOrEqual(55);
     expect(look.lights.keyElevationDeg).toBeLessThanOrEqual(60);
-    expect(look.lights.poolSlots).toBe(4);
+    expect(look.lights.poolSlots).toBe(6);
   });
 
   it('holds the spike look preset (map ticket 07), less the rejected floor decal', () => {

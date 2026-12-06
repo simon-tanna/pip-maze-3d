@@ -80,7 +80,7 @@ Read the ticket for detail. This spec doesn't restate them.
 - **ended**: the end card. Keys reset, the coin total is kept, input is cleared. The restart listener is persistent but acts only while `state === ended`, ignores repeats, and consumes its key (it never reaches grid input).
 - **failed**: a GLB or `compileAsync` rejection shows the error in `#hud` and sets `body[data-ready="error"]`, so e2e fails fast.
 - Set `body[data-ready="true"]` when the first chamber reaches `playing`.
-- **Teardown never adds, removes or toggles a light.** The 4 pool slots and the torch persist and drop to intensity 0. InstancedMeshes are reused. Materials are module-scoped and shared across levels; teardown disposes only per-level geometry and Object3Ds, so no program is freed and recompiled.
+- **Teardown never adds, removes or toggles a light.** The pool slots (4 in M1; 6 since M2 ticket 02, which supersedes this count) and the torch persist and drop to intensity 0. InstancedMeshes are reused. Materials are module-scoped and shared across levels; teardown disposes only per-level geometry and Object3Ds, so no program is freed and recompiled.
 - **Layering.** `state.ts` stays in `src/game` and imports nothing from `render` or `ui`. It depends on interfaces it declares (`ChamberView { build(level); precompile() }`, `Transition { close(at); open(at) }`, `CameraRig { resetLag() }`), and `src/main.ts` wires the implementations. ESLint enforces it: `src/game/**` may not import `@render/*`, `@ui/*` or `three`, and `@render` and `@ui` may not import each other.
 
 ### Render (`src/render`)
@@ -89,7 +89,7 @@ Read the ticket for detail. This spec doesn't restate them.
   - `palette.json` gets a `HERO_*` block. `palette.ts` exposes `P`, `LIGHT`, `color()` and `css()`; `blender/scripts/lib/palette.py` reads the same JSON.
   - `look.ts` holds every feel value, in per-domain sections (camera, hud, flame, blade, pickups, fx, hero), with a dev-only lil-gui panel and a frame-time readout.
   - Renderer: `NeutralToneMapping`, DPR capped at 1 (was 2: DPR 2 on the M3 Retina ran ≈50 ms frames, fill-bound). EffectComposer on a 4-sample `HalfFloatType` render target sized by DPR (the canvas drops `antialias: true`) → bloom (threshold 1.0, strength 0.45) → vignette → `OutputPass`.
-  - Lights, fixed: a north-west shadowed key light (55–60°), a hemisphere fill, the torch, 4 pool slots, and a palette-gradient PMREM env map. Every light is a direct child of the scene, never of a node that can be hidden. The torch copies the hero's position each render.
+  - Lights, fixed: a north-west shadowed key light (55–60°), a hemisphere fill, the torch, 4 pool slots (6 since M2 ticket 02, which supersedes this count), and a palette-gradient PMREM env map. Every light is a direct child of the scene, never of a node that can be hidden. The torch copies the hero's position each render.
 - **Chamber.** As in 05: `planChamber` (core) → one `InstancedMesh` per (piece, variant) from `kit/chamber.glb`. `planChamber` takes the level (map and hazards), so it can pick the `face_slot` variant for wall tiles north and south of a blade. Each mesh is allocated at the worst case `PLAN_CAPACITY` exports for its piece, and `computeBoundingSphere()` runs after every build. Padding ring, contact strips, shadow frustum fixed to the map at 2048².
 - **Hero.**
   - Pip from `characters/pip.glb` via `loadCharacter()`. The mixer runs on simulation time, interpolated: render drives it to `simTime + alpha · step`. `walk` is set to 0.24 s and chained across steps with no blend to idle.

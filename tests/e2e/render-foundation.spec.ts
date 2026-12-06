@@ -147,7 +147,7 @@ test('the light rig never changes after boot, even with the light bench on', asy
 
   const before = await page.evaluate(() => (window as unknown as Win).__game.guard.baseline);
   expect(before).not.toBeNull();
-  expect(before?.['lights']).toBe(7);
+  expect(before?.['lights']).toBe(9);
   expect(before?.['programs']).toBeGreaterThan(0);
 
   await page.evaluate(() => {
@@ -161,7 +161,7 @@ test('the light rig never changes after boot, even with the light bench on', asy
       expected: g.look.lights.poolIntensity * g.look.lights.poolPeakScale,
     };
   });
-  expect(peak.pools).toEqual([peak.expected, peak.expected, peak.expected, peak.expected]);
+  expect(peak.pools).toEqual(Array.from({ length: 6 }, () => peak.expected));
 
   await page.evaluate(() => {
     (window as unknown as Win).__game.look.bench.poolsAtPeak = false;
