@@ -361,6 +361,11 @@ async function boot(shell: Shell): Promise<void> {
         camera,
         renderer,
         composer: view.composer,
+        /** Apply the look values and draw one frame through the live post chain. */
+        renderPost: () => view.render(),
+        /** M1's shipped post chain (post-identity.spec.ts compares against it). */
+        legacyPost: () =>
+          import('@render/post-legacy').then((m) => m.createLegacyPost(renderer, scene, camera)),
         bloom: view.bloom,
         look,
         rig,

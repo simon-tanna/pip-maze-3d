@@ -14,7 +14,7 @@ To compare two builds, start the baseline in a worktree on a second port and pas
 ```sh
 git worktree add --detach ../dm-base <baseline-commit>   # then link node_modules
 (cd ../dm-base && DEV_PORT=5198 pnpm exec vite) &
-BENCH=1 BENCH_BASE_URL=http://localhost:5198 DEV_PORT=5199 pnpm exec playwright test --project=gpu
+BENCH=1 BENCH_BASE_URL=http://localhost:5198 DEV_PORT=5199 pnpm exec playwright test --project=gpu bench
 ```
 
 The builds then alternate pass by pass in ABBA order. Each pair gives a candidate − baseline delta. A pair is discarded and redone when either walk ran in the slow regime (p95 above 2 × its median frame), up to `BENCH_PASSES` × 3 pairs. The `[bench:ab]` line gives the medians of both builds and the median delta over the kept pairs. Read `fencedMs` first. Use the walk to check pacing (`p95Ms`, `over33`), and never compare two sequential runs (see the vines diagnosis).
@@ -32,12 +32,14 @@ Toggled in one page and interleaved A B … B A, 6–8 reps, medians in ms per f
 | bloom half resolution + 3 mips                            |    10.33 |          |           |            |
 | static shadow map (`autoUpdate = false`)                  |     9.63 |     9.97 |      9.93 |       9.78 |
 | shadows from moving casters only                          |    10.62 |          |           |            |
-| **`renderTarget2` single-sample**                         | **5.94** | **6.14** |  **6.27** |   **6.22** |
+| `renderTarget2` single-sample (strips the scene's MSAA)¹  |     5.94 |     6.14 |      6.27 |       6.22 |
 | scene-only MSAA (own 4× target, copy, post single-sample) |     6.76 |          |           |            |
 | scene-only MSAA + bloom off                               |     5.82 |          |           |            |
 | no MSAA at all (reference)                                |     4.10 |          |           |            |
 
-With `renderTarget2` single-sample as the base:
+¹ In r187 `renderTarget2` is the **scene** target (see [the correction below](#correction-the-post-buffer-is-rendertarget1)), so this row measured a chain with no scene MSAA, not the identical-output fix it was taken for.
+
+With `renderTarget2` single-sample as the base (the same caveat):
 
 | Toggle                   | L4 (1,1) | L4 (23,9) | L4 (10,11) |
 | ------------------------ | -------: | --------: | ---------: |
@@ -48,7 +50,7 @@ With `renderTarget2` single-sample as the base:
 
 Reading:
 
-- **Most of the frame was MSAA on the post chain.** `EffectComposer` clones its 4-sample target for its second buffer, so the vignette pass (full screen, no edges to antialias) writes a 4× half-float 1080p buffer every frame, and ANGLE resolves it. Making `renderTarget2` single-sample saves about 4.7 ms (10.7 → 6.0) with identical output. It's one line.
+- **Much of the frame was MSAA.** `EffectComposer` clones its 4-sample target for its second buffer, so the vignette pass (full screen, no edges to antialias) writes a 4× half-float 1080p buffer every frame, and ANGLE resolves it. The 4.7 ms (10.7 → 6.0) measured here for `renderTarget2` single-sample was **not** that fix: it stripped the scene's MSAA (see the correction below). The real fix, single-sample post buffer with identical output, saves about 1.8 ms.
 - **Bloom's "3.3 ms" was mostly MSAA too.** In the single-sample chain bloom costs about 1.0–1.2 ms. Its final additive blend still lands in the 4× scene target, which costs a second resolve. Half resolution saves 0.25–0.7 ms more and softens the bloom. Fewer mips save nothing.
 - **The shadow refresh is about 0.3–1.0 ms, and almost none of it is the static geometry.** With only the hero and blades casting, it saves 0.07 ms. So a static map only pays when nothing moves, and the hero, blades, spikes and the mummy move almost every frame. A static-plus-dynamic split would win nearly nothing.
 - Scene-only MSAA (the scene in its own 4× target, resolved and copied into single-sample post buffers) is slower than just making `renderTarget2` single-sample (6.76 against 5.94): the copy costs more than the blend into the 4× target.
@@ -59,7 +61,7 @@ Level 4 on seed 42 has 9 flames, 3 blades, 5 floor spikes and 1 mummy. The stand
 
 Hiding them changes the fenced frame by −0.37 to +0.35 ms against the as-shipped build and by −0.37 to +0.04 ms with `renderTarget2` single-sample. Those differences are at the noise of these runs (about ±0.25 ms). **Spikes and one mummy cost under about 0.4 ms of GPU time.** Level 4's chamber is the same size as level 0's (`MAP_COLS × MAP_ROWS` is fixed), and its extra flames add about 0.3 ms over level 0 (10.99 against 10.69). The mummy's fidelity mesh is unknown. Budget 0.5 ms for it and re-measure once it exists.
 
-## Real walk: `renderTarget2` single-sample (ABBA)
+## Real walk: `renderTarget2` single-sample (ABBA; superseded, it strips the scene's MSAA)
 
 Baseline `a003590` against the same commit with `composer.renderTarget2.samples = 0`, each in its own worktree and dev server, ABBA, uncapped. Six pairs ran. The machine was still settling from a load spike (load average about 5, falling from about 100), so the slow-regime filter discarded three: pairs 1 and 3 on walk p95, and pair 2 on fenced time (baseline 30.3 ms against a best of 12.65). The fenced-time rule was added after this run, because pair 2 slipped past the p95/median ratio: the whole distribution had shifted. Kept pairs 4–6:
 
@@ -85,3 +87,20 @@ What was ruled out or not reproduced:
 - **Time since navigation.** With a 2 s idle before the walk, the stall appeared in none of 6 passes, neither during the idle nor at the coin (load was rising, with scattered 150–380 ms frames elsewhere).
 
 It has **never appeared on a run's first pass**, only on passes that reload into the same page: pass 3 of 3 in the vines baseline, passes 2–3 of 5 in its quiet re-run, and passes 2 and 3 in this session's runs. The working theory is that it's a bench artefact: Chromium tears down the previous page's WebGL context (two 4× half-float 1080p targets and the textures) while the next page is starting. A player who loads the game once wouldn't see it. That isn't proven. It needs a quiet machine and a run that opens a fresh browser per pass. It isn't warmed, because nothing in the game was found to warm.
+
+## Correction: the post buffer is `renderTarget1`
+
+M2 ticket 01. In three r187, `EffectComposer` starts with `readBuffer = renderTarget2` (its clone of the target passed in), and `RenderPass` draws the scene into `readBuffer`. The shipped chain swaps twice a frame (vignette, output), so the scene and bloom's additive composite land in `renderTarget2` every frame, and the vignette writes `renderTarget1`. The `renderTarget2.samples = 0` measured above therefore removed the scene's antialiasing and kept the vignette's 4× buffer. Its output was never compared, and it is not identical.
+
+**What shipped** (`src/render/renderer.ts`): the composer is built on a single-sample `HalfFloatType` post target; its clone is disposed, and a 4-sample scene target becomes `renderTarget2` and `readBuffer` (`reset()` is never called). The vignette toggle keeps the pass enabled and sets `offset` to 0, so the swap count stays even and `readBuffer` is the scene target at the start of every frame (`render-foundation.spec.ts` asserts it, vignette on and off). At offset 0 the vignette shader copies its texel with `texelFetch`: the filtered `texture2D` copy at interpolated `vUv` moved 6 pixels by one 8-bit step on SwiftShader against M1's chain, where `OutputPass` read the scene target directly.
+
+**Identity.** `tests/e2e/post-identity.spec.ts` draws fixed level-0 frames (the start's kit frame, a coin, the key, a live flame, a blade) through the live chain and through M1's shipped chain (dev-only `__game.legacyPost`), reads both back with `readPixels` in the draw's own task, and requires zero differing pixels, vignette on and off. It passes on SwiftShader (1280×720) and on the `gpu` project (real Metal, 1920×1080). The M1 capture specs (`flame-captures`, `vines-captures`, `CAPTURE=1`) can't settle it byte for byte: two runs of the same build differ (8 of 9 PNGs, up to 870k pixels, by the same magnitude as old against new), because their frames depend on wall-clock timing. The one frame that is stable run to run, `12-flame-1-off`, is byte-identical old against new.
+
+**Real figure** (ABBA, uncapped, baseline = the same tree with the old `renderer.ts` on a second dev server; 6 pairs, 3 discarded as slow regime on walk p95; load average 50–80 from other agents' runs, so absolute times are about 2–3 ms above the quiet runs):
+
+| Build     | fencedMs | meanMs | medianMs | p95Ms | over33 | frames |
+| --------- | -------: | -----: | -------: | ----: | -----: | -----: |
+| baseline  |    13.75 |  14.16 |     13.9 |  19.9 |     16 |   1617 |
+| candidate |    12.05 |  12.15 |     12.0 |  16.7 |      4 |   1885 |
+
+Median deltas over the kept pairs: **fenced −1.82 ms**, mean −2.01 ms, p95 −2.9 ms, over33 −11. All six pairs agree in sign on fenced time (−0.4 to −3.0 ms). The fix is much smaller than the 4.7–6.0 ms the map ticket expected, because the scene and bloom's composite still go through the 4× target and its resolve; only the vignette's write and resolve are gone. Re-measure on a quiet machine before relying on the absolute numbers.
