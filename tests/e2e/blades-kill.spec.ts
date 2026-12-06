@@ -16,7 +16,7 @@ const TO_BESIDE_BLADE: Move[] = [...(LEVEL_0.legs[2]?.moves.slice(0, 7) ?? []), 
 interface Entry {
   type: string;
   simMs: number;
-  hazard?: string;
+  cause?: { kind: string; from?: unknown };
   tile?: { col: number; row: number };
   /** On `landed`: the blade's angle then. */
   angle?: number | undefined;
@@ -42,7 +42,7 @@ async function record(page: Page) {
     const angle = () =>
       sim.blades().find((b) => b.tile.col === blade.col && b.tile.row === blade.row)?.angle;
     sim.on('died', (e) =>
-      log.push({ type: 'died', simMs: sim.snapshot().simMs, hazard: e.hazard, tile: e.tile }),
+      log.push({ type: 'died', simMs: sim.snapshot().simMs, cause: e.cause, tile: e.tile }),
     );
     sim.on('landed', (e) =>
       log.push({ type: 'landed', simMs: sim.snapshot().simMs, tile: e.tile, angle: angle() }),
@@ -87,7 +87,10 @@ test('walking into the blade as its head comes down kills on contact', async ({ 
   await game.tap('east');
   await game.advance(200);
   const died = (await recorded(page)).filter((e) => e.type === 'died');
-  expect(died).toEqual([expect.objectContaining({ hazard: 'blade', tile: BLADE })]);
+  expect(died).toEqual([expect.objectContaining({ cause: { kind: 'blade' }, tile: BLADE })]);
+  expect(await page.evaluate(() => (window as unknown as Win).__game.sim.heroDeathCause())).toEqual(
+    { kind: 'blade' },
+  );
   // Cut before the landing: the hero never stood on the blade's tile.
   expect((await recorded(page)).filter((e) => e.type === 'landed')).toEqual([]);
   expect(await game.snapshot()).toMatchObject({ tile: LEVEL_0.start, dying: true, keys: 0 });
