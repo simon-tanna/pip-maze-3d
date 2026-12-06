@@ -2,6 +2,11 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { HalfFloatType, NeutralToneMapping } from 'three';
 
+interface Target {
+  samples: number;
+  texture: { type: number };
+}
+
 /** Shape of the dev-only `window.__game` handle this spec reads (see src/main.ts). */
 interface DevGame {
   renderer: {
@@ -9,10 +14,15 @@ interface DevGame {
     getPixelRatio(): number;
     info: { programs: unknown[] | null };
   };
-  composer: { renderTarget1: { samples: number; texture: { type: number } } };
+  composer: {
+    renderTarget1: Target;
+    renderTarget2: Target;
+    readBuffer: Target;
+    render(): void;
+  };
   bloom: { threshold: number; strength: number };
   look: {
-    post: { bloomThreshold: number; bloomStrength: number };
+    post: { bloomThreshold: number; bloomStrength: number; vignette: boolean };
     renderer: { msaaSamples: number };
     bench: { poolsAtPeak: boolean };
     lights: { poolIntensity: number; poolPeakScale: number };
@@ -47,7 +57,7 @@ const frames = (page: Page, n: number) =>
     n,
   );
 
-test('renderer uses NeutralToneMapping, a 4-sample HalfFloat composer and look bloom', async ({
+test('renderer uses NeutralToneMapping, a 4-sample HalfFloat scene target and look bloom', async ({
   page,
 }) => {
   await boot(page);
@@ -55,8 +65,10 @@ test('renderer uses NeutralToneMapping, a 4-sample HalfFloat composer and look b
     const g = (window as unknown as Win).__game;
     return {
       toneMapping: g.renderer.toneMapping,
-      samples: g.composer.renderTarget1.samples,
-      type: g.composer.renderTarget1.texture.type,
+      samples: g.composer.renderTarget2.samples,
+      type: g.composer.renderTarget2.texture.type,
+      postSamples: g.composer.renderTarget1.samples,
+      postType: g.composer.renderTarget1.texture.type,
       bloom: { threshold: g.bloom.threshold, strength: g.bloom.strength },
       look: { threshold: g.look.post.bloomThreshold, strength: g.look.post.bloomStrength },
       lookSamples: g.look.renderer.msaaSamples,
@@ -70,9 +82,53 @@ test('renderer uses NeutralToneMapping, a 4-sample HalfFloat composer and look b
   expect(cfg.samples).toBe(4);
   expect(cfg.lookSamples).toBe(4);
   expect(cfg.type).toBe(HalfFloatType);
+  // Only the scene is multisampled: the post buffer (vignette's output) is single-sample.
+  expect(cfg.postSamples).toBe(0);
+  expect(cfg.postType).toBe(HalfFloatType);
   expect(cfg.bloom).toEqual({ threshold: 1, strength: 0.45 });
   expect(cfg.bloom).toEqual(cfg.look);
   expect(cfg.antialias).toBe(false);
+});
+
+/**
+ * The scene draws into `readBuffer` (RenderPass), so the 4-sample target must be
+ * `readBuffer` at the start of every composed frame: the chain's swap count stays even
+ * with the vignette off too (the pass stays enabled at offset 0).
+ */
+test('the scene target is readBuffer before every render, vignette on and off', async ({
+  page,
+}) => {
+  await boot(page);
+  const seen = await page.evaluate(async () => {
+    const g = (window as unknown as Win).__game;
+    const scene = g.composer.renderTarget2;
+    const log: { vignette: boolean; isScene: boolean; samples: number }[] = [];
+    const render = g.composer.render.bind(g.composer);
+    g.composer.render = () => {
+      log.push({
+        vignette: g.look.post.vignette,
+        isScene: g.composer.readBuffer === scene,
+        samples: g.composer.readBuffer.samples,
+      });
+      render();
+    };
+    const wait = (n: number) =>
+      new Promise<void>((done) => {
+        let left = n;
+        const tick = () => (--left <= 0 ? done() : requestAnimationFrame(tick));
+        requestAnimationFrame(tick);
+      });
+    await wait(5);
+    g.look.post.vignette = false;
+    await wait(5);
+    g.look.post.vignette = true;
+    await wait(5);
+    g.composer.render = render;
+    return log;
+  });
+  expect(seen.filter((s) => s.vignette).length).toBeGreaterThan(3);
+  expect(seen.filter((s) => !s.vignette).length).toBeGreaterThan(3);
+  for (const s of seen) expect(s).toMatchObject({ isScene: true, samples: 4 });
 });
 
 test('pixel ratio is capped at 1 on a DPR-3 screen', async ({ page }) => {
