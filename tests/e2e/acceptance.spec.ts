@@ -2,7 +2,8 @@
  * The slice's acceptance journey (spec: Acceptance), on the shared pinned-seed fixture:
  * walk to the key, die on a known flame and respawn at the start with the key restored,
  * walk the route again to the key and the chest (crossing level 0's blade while it is up),
- * see level 1 build, reach the end card and restart.
+ * see level 1 build, reach the end card and restart. It keeps M1's 0 → 1 journey with the
+ * dev-only `?last=1` (the run itself now ends after level 4: `end-card.spec.ts`).
  *
  * Level 0 runs with hazards live. Level 1's route crosses a blade and three flames that
  * the other specs already cover, so the journey walks it with `hazardsOff(true)`.
@@ -12,7 +13,7 @@
  * recorder logs sim events and machine transitions tick-exact (chest-transition.spec.ts).
  */
 import type { Page } from '@playwright/test';
-import { expect, LEVEL_0, LEVEL_1, routeMoves, test } from './fixtures/game';
+import { chestLeg, expect, LEVEL_0, LEVEL_1, routeMoves, test, withLast } from './fixtures/game';
 import type { DevGameWindow, GameDriver, Move, SimSnapshot } from './fixtures/game';
 
 const TELEGRAPH_MS = 500; // HAZARD_TIMING.telegraph
@@ -31,7 +32,7 @@ const KEY_TO_BESIDE_FLAME: Move[] = [
 
 /** Level 0's chest leg, split at the tile west of `blade@24,1`. */
 const BLADE = { col: 24, row: 1 };
-const CHEST_LEG = LEVEL_0.legs[2]?.moves ?? [];
+const CHEST_LEG = chestLeg(LEVEL_0).moves;
 const TO_BESIDE_BLADE: Move[] = [...CHEST_LEG.slice(0, 7), ['east', 2]];
 const PAST_BLADE: Move[] = [['east', 12], ...CHEST_LEG.slice(8)];
 
@@ -100,7 +101,7 @@ test('the slice: key, a flame death and respawn, the chest past the blade, level
 }) => {
   test.setTimeout(120_000);
   const { page } = game;
-  await game.boot(LEVEL_0);
+  await game.boot(withLast(LEVEL_0, 1));
   await record(page);
 
   // Level 0, hazards live: coin and key (these legs cross no hazard). Long journeys render
@@ -148,7 +149,7 @@ test('the slice: key, a flame death and respawn, the chest past the blade, level
   const into = (atBlade.levelMs + 200 + 120 + bladePhase) % SPIN_MS;
   await game.advance(200 + ((upAt - into + SPIN_MS) % SPIN_MS));
   const atChest = await game.walk(PAST_BLADE);
-  expect(atChest).toMatchObject({ tile: LEVEL_0.legs[2]?.tile, machine: 'leaving', keys: 1 });
+  expect(atChest).toMatchObject({ tile: chestLeg(LEVEL_0).tile, machine: 'leaving', keys: 1 });
   expect((await types(page)).filter((t) => t === 'died')).toHaveLength(1);
 
   // Level 1 builds behind the iris and plays.
@@ -164,7 +165,7 @@ test('the slice: key, a flame death and respawn, the chest past the blade, level
   // Level 1 to its chest (hazards off: see the header), then the end card.
   await game.hazardsOff(true);
   const done = await game.walk(routeMoves(LEVEL_1), { frames: 'last' });
-  expect(done).toMatchObject({ tile: LEVEL_1.legs[2]?.tile, machine: 'leaving' });
+  expect(done).toMatchObject({ tile: chestLeg(LEVEL_1).tile, machine: 'leaving' });
   await game.hazardsOff(false);
   await untilState(game, 'ended');
   const card = page.locator('[data-screen="ended"]');
