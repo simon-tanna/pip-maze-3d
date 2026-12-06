@@ -9,6 +9,10 @@
  * `mulberry32`, in v2's order; never `Math.random`. Changing the order or count
  * of draws changes every level, so treat this file as a byte-for-byte port.
  *
+ * One addition that isn't v2's: `addWallSpikes` (ADR 0003), a post-pass on its own
+ * salted rng that only appends `wallSpike` traps, so v2's level is an exact subset
+ * (pinned by `tests/fixtures/generator-wall-spikes.json`).
+ *
  * Map tile values: 0 floor, 1 wall, 2 start, 3 chest. `map[row][col]`.
  */
 import { tileKey } from './grid';
@@ -43,7 +47,21 @@ export interface MummyTrap {
   patrolCols: [number, number];
 }
 
-export type Trap = StaticTrap | MummyTrap;
+/** 'ns': walls north and south of the tile, the spikes meet north-south; 'ew': west-east. */
+export type WallSpikeAxis = 'ns' | 'ew';
+
+/**
+ * A wall spike (ADR 0003): not a v2 trap, so outside `StaticTrapType` and never in
+ * `LevelConfig.trapTypes`. Placed only by `generateLevel`'s post-pass.
+ */
+export interface WallSpikeTrap {
+  type: 'wallSpike';
+  col: number;
+  row: number;
+  axis: WallSpikeAxis;
+}
+
+export type Trap = StaticTrap | MummyTrap | WallSpikeTrap;
 
 export interface Level {
   map: TileMap;
@@ -70,6 +88,15 @@ export interface LevelConfig {
   targetCrit: number;
   /** Preferred hazards per 10 critical-route tiles. */
   targetDensity: number;
+}
+
+/**
+ * What `generateLevel` returns. `wallSpikesDropped` is set when the wall spike pass made a
+ * fair level unfair; the level then comes back without its wall spikes. Core never
+ * branches on environment: the director decides whether that throws or warns.
+ */
+export interface GeneratedLevel extends Level {
+  wallSpikesDropped: boolean;
 }
 
 export type Fairness = { fair: true; route: Tile[] } | { fair: false; reason: string };
@@ -797,15 +824,129 @@ function generateOnce(levelIndex: number, seed: number, config: LevelConfig): Le
   return { map, key, key2, traps, coins, exitCol, exitRow };
 }
 
+/** Salts the wall spike pass's rng off the level seed, so it never shifts v2's draws. */
+export const WALL_SPIKE_SALT = 0x85ebca6b;
+/** Share of a level's wall spikes placed on its critical route (rounded to nearest, like v2's split). */
+export const WALL_SPIKE_ROUTE_SHARE = 0.6;
+
+/** The axis whose two walls flank (col, row), north-south first; null if neither. */
+function wallSpikeAxis(map: TileMap, col: number, row: number): WallSpikeAxis | null {
+  const wall = (c: number, r: number) => (cell(map, c, r) ?? 1) === 1;
+  if (wall(col, row - 1) && wall(col, row + 1)) return 'ns';
+  if (wall(col - 1, row) && wall(col + 1, row)) return 'ew';
+  return null;
+}
+
+/**
+ * ADR 0003's post-pass: the level with as many wall spikes appended to `traps` as it has
+ * floor spikes (fewer if fewer tiles are eligible). An eligible tile is plain floor
+ * flanked by walls on one axis, holding no trap, key, coin, start or chest, outside the
+ * spawn zone and every mummy patrol and its margin, and not orthogonally next to another
+ * hazard. `Math.round(WALL_SPIKE_ROUTE_SHARE · count)` go on the critical route, keeping
+ * `REST_GAP` against every hazard; the rest go off it (and, when the off-route tiles run
+ * out, back onto the route). Draws only from `mulberry32(seed ^ WALL_SPIKE_SALT)`.
+ * `wallSpikesDropped` is set (and the wall spikes removed) if the result fails `isFair`
+ * where the input passed; an input that already fails comes back untouched.
+ */
+export function addWallSpikes(level: Level, seed: number): GeneratedLevel {
+  const { map } = level;
+  const count = level.traps.filter((t) => t.type === 'spike').length;
+  if (count === 0 || !isFair(level).fair) return { ...level, wallSpikesDropped: false };
+
+  const rng = mulberry32((seed ^ WALL_SPIKE_SALT) >>> 0);
+  const stops = levelStops(level);
+  const patrol = patrolTiles(level.traps);
+  const banned = new Set([
+    ...tilesWithin(map, START, SPAWN_SAFE_RADIUS),
+    ...stops.map((s) => tileKey(s.col, s.row)),
+    ...level.coins.map((c) => tileKey(c.col, c.row)),
+    ...hazardTiles(level.traps),
+    ...patrol,
+  ]);
+  for (const t of level.traps) {
+    if (t.type !== 'mummy') continue;
+    for (let r = t.row - 1; r <= t.row + 1; r++) {
+      for (let c = t.patrolCols[0] - 1; c <= t.patrolCols[1] + 1; c++) banned.add(tileKey(c, r));
+    }
+  }
+  const hazards = hazardTiles(level.traps);
+  const eligible = (k: string): boolean => {
+    if (banned.has(k)) return false;
+    const [c, r] = parseKey(k);
+    if (cell(map, c, r) !== 0 || !wallSpikeAxis(map, c, r)) return false;
+    return DIRS.every(([dc, dr]) => !hazards.has(tileKey(c + dc, r + dr)));
+  };
+
+  const route = safeRoute(map, stops, patrol) ?? [];
+  const visits = new Map<string, number[]>();
+  route.forEach((t, i) => {
+    const k = keyOf(t);
+    const v = visits.get(k);
+    if (v) v.push(i);
+    else visits.set(k, [i]);
+  });
+  // Every visit to tile k keeps REST_GAP clear tiles to the next hazard, as `hasRest` does.
+  const hasRest = (k: string): boolean =>
+    (visits.get(k) ?? []).every((i) => {
+      for (let g = -REST_GAP; g <= REST_GAP; g++) {
+        const j = i + g;
+        if (g === 0 || j < 0 || j >= route.length) continue;
+        const nk = keyOf(at(route, j));
+        if (nk !== k && hazards.has(nk)) return false;
+      }
+      return true;
+    });
+
+  // Enumerated in route-visit order and row-major order, then shuffled.
+  const onRoute = shuffle(
+    rng,
+    [...visits.keys()].filter((k) => eligible(k)),
+  );
+  const offRoute: string[] = [];
+  for (let r = 0; r < map.length; r++) {
+    for (let c = 0; c < at(map, 0).length; c++) {
+      const k = tileKey(c, r);
+      if (!visits.has(k) && eligible(k)) offRoute.push(k);
+    }
+  }
+  shuffle(rng, offRoute);
+
+  const wallSpikes: WallSpikeTrap[] = [];
+  const place = (k: string): void => {
+    const [col, row] = parseKey(k);
+    const axis = wallSpikeAxis(map, col, row);
+    if (!axis) return;
+    wallSpikes.push({ type: 'wallSpike', col, row, axis });
+    hazards.add(k);
+    banned.add(k);
+  };
+  const fill = (candidates: readonly string[], limit: number, onTheRoute: boolean): void => {
+    for (const k of candidates) {
+      if (wallSpikes.length >= limit) return;
+      if (!eligible(k) || (onTheRoute && !hasRest(k))) continue;
+      place(k);
+    }
+  };
+  fill(onRoute, Math.round(count * WALL_SPIKE_ROUTE_SHARE), true);
+  fill(offRoute, count, false);
+  fill(onRoute, count, true);
+
+  const result: Level = { ...level, traps: [...level.traps, ...wallSpikes] };
+  if (!isFair(result).fair) return { ...level, wallSpikesDropped: true };
+  return { ...result, wallSpikesDropped: false };
+}
+
 const CANDIDATES = 6;
 const MAX_ATTEMPTS = 30;
 
 /**
  * Level `levelIndex` (0–8) for `seed`. Rejection sampling: builds several fair
  * candidates from consecutive seeds and keeps the one closest to the level's
- * targets. Pure and deterministic per (levelIndex, seed).
+ * targets, then runs the wall spike pass (`addWallSpikes`) on it with the level
+ * seed. Without wall spikes, the level is v2's. Pure and deterministic per
+ * (levelIndex, seed).
  */
-export function generateLevel(levelIndex: number, seed: number): Level {
+export function generateLevel(levelIndex: number, seed: number): GeneratedLevel {
   const config = at(LEVEL_CONFIGS, levelIndex);
   let best: Level | null = null;
   let bestScore = Infinity;
@@ -819,7 +960,7 @@ export function generateLevel(levelIndex: number, seed: number): Level {
       bestScore = score;
     }
   }
-  if (best) return best;
+  if (best) return addWallSpikes(best, seed);
 
   const widerConfig = { ...config, loopFactor: Math.min(config.loopFactor * 2, 0.5) };
   const fallback =
@@ -827,7 +968,7 @@ export function generateLevel(levelIndex: number, seed: number): Level {
     generateOnce(0, seed, at(LEVEL_CONFIGS, 0));
   // v2 would return null here; no seed has ever reached it.
   if (!fallback) throw new Error(`generateLevel(${levelIndex}, ${seed}): no level could be built`);
-  return fallback;
+  return addWallSpikes(fallback, seed);
 }
 
 /** Lightweight multiplicative hash RNG for per-tile variation (hazard phases, decor). */

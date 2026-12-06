@@ -222,7 +222,7 @@ export const LEVEL_2: Route = {
         ['west', 2],
         ['south', 1],
       ],
-      hazards: ['flame@15,4', 'flame@15,1'],
+      hazards: ['flame@15,4', 'flame@15,1', 'wallSpike@35,6'],
     },
   ],
 };
@@ -251,7 +251,7 @@ export const LEVEL_3: Route = {
         ['south', 6],
         ['west', 1],
       ],
-      hazards: ['spike@7,5'],
+      hazards: ['wallSpike@4,5', 'spike@7,5'],
     },
     {
       to: 'key2',
@@ -282,7 +282,7 @@ export const LEVEL_3: Route = {
         ['east', 2],
         ['north', 4],
       ],
-      hazards: ['flame@37,10'],
+      hazards: ['wallSpike@36,13', 'flame@37,10'],
     },
     {
       to: 'chest',
@@ -295,7 +295,7 @@ export const LEVEL_3: Route = {
         ['north', 2],
         ['west', 1],
       ],
-      hazards: ['blade@36,7'],
+      hazards: ['blade@36,7', 'wallSpike@35,5'],
     },
   ],
   keyToFlame: {
@@ -346,7 +346,7 @@ export const LEVEL_4: Route = {
         ['south', 2],
         ['east', 6],
       ],
-      hazards: ['flame@13,12', 'flame@15,13'],
+      hazards: ['flame@13,12', 'flame@15,13', 'wallSpike@18,13'],
     },
     {
       to: 'key2',
@@ -357,7 +357,7 @@ export const LEVEL_4: Route = {
         ['south', 2],
         ['east', 2],
       ],
-      hazards: ['flame@19,11', 'flame@23,13'],
+      hazards: ['flame@19,11', 'wallSpike@22,11', 'flame@23,13'],
     },
     {
       to: 'chest',
