@@ -8,7 +8,7 @@
  *
  * Floor spikes run v2's spike cycle on the same clock and seeding: off until the phase,
  * then telegraph (500) → rise (150) → up (2000) → retract (150) → off (2000). Only `up` is
- * lethal.
+ * lethal. Wall spikes (ADR 0003) are floor spikes in every rule: same cycle, same seeding.
  *
  * Blades (ADR 0002) turn a full 360° every `bladeSpin` ms and kill on contact
  * (`@core/blade`); v2's `bladeHalfSwing` and `bladeDangerAngle` are not ported.
@@ -16,7 +16,7 @@
  * Pure: no three.js, no DOM.
  */
 import { tileRng } from './generator';
-import type { GridTile, Trap } from './generator';
+import type { GridTile, Trap, WallSpikeAxis } from './generator';
 
 export const HAZARD_TIMING = {
   /** Flame wind-up: the grate heats inside the off window, before the flame is lethal. */
@@ -123,19 +123,37 @@ export function spikeClock(t: number, phase: number): SpikeClock {
   return { state: 'off', intoMs: into(off) };
 }
 
-/** A floor spike: its tile and seeded start delay. */
-export interface Spike {
+interface SpikeBase {
   tile: GridTile;
   /** Start delay, ms of hazard clock. */
   phase: number;
 }
 
-/** A level's floor spikes, in trap order, each with its seeded phase over `SPIKE_CYCLE`. */
+/** A floor spike (v2's `spike` trap). */
+export interface FloorSpike extends SpikeBase {
+  kind: 'floorSpike';
+}
+
+/** A wall spike (ADR 0003): a floor spike in every rule, drawn out of the walls on `axis`. */
+export interface WallSpike extends SpikeBase {
+  kind: 'wallSpike';
+  axis: WallSpikeAxis;
+}
+
+/** A spike: its kind, tile and seeded start delay. */
+export type Spike = FloorSpike | WallSpike;
+
+/**
+ * A level's floor and wall spikes, in trap order, each with its seeded phase over
+ * `SPIKE_CYCLE` (both kinds seed alike: v2's `hazardPhase`).
+ */
 export function levelSpikes(traps: readonly Trap[], seed: number): Spike[] {
-  return traps
-    .filter((t) => t.type === 'spike')
-    .map((t) => {
-      const tile = { col: t.col, row: t.row };
-      return { tile, phase: flamePhase(seed, tile, SPIKE_CYCLE) };
-    });
+  const spikes: Spike[] = [];
+  for (const t of traps) {
+    const tile = { col: t.col, row: t.row };
+    const phase = flamePhase(seed, tile, SPIKE_CYCLE);
+    if (t.type === 'spike') spikes.push({ kind: 'floorSpike', tile, phase });
+    else if (t.type === 'wallSpike') spikes.push({ kind: 'wallSpike', tile, phase, axis: t.axis });
+  }
+  return spikes;
 }

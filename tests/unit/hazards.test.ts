@@ -162,7 +162,7 @@ describe('spike phases', () => {
   it('match v2’s hazardPhase over the spike cycle: floor(tileRng(seed, col + 1000, row + 1000)() × 4800)', () => {
     const seed = 4231632130;
     const level = generateLevel(2, seed);
-    const spikes = levelSpikes(level.traps, seed);
+    const spikes = levelSpikes(level.traps, seed).filter((s) => s.kind === 'floorSpike');
     const traps = level.traps.filter((t) => t.type === 'spike');
     expect(traps.length).toBeGreaterThan(0);
     expect(spikes.map((s) => s.tile)).toEqual(traps.map((t) => ({ col: t.col, row: t.row })));
@@ -172,6 +172,23 @@ describe('spike phases', () => {
       );
       expect(s.phase).toBeLessThan(4800);
     }
+  });
+
+  it('levelSpikes lists the floor and wall spikes in trap order, wall spikes with their axis', () => {
+    const seed = 4231632130;
+    const level = generateLevel(2, seed);
+    const traps = level.traps.filter((t) => t.type === 'spike' || t.type === 'wallSpike');
+    expect(traps.some((t) => t.type === 'wallSpike')).toBe(true);
+    const spikes = levelSpikes(level.traps, seed);
+    expect(spikes.map((s) => s.kind)).toEqual(
+      traps.map((t) => (t.type === 'spike' ? 'floorSpike' : 'wallSpike')),
+    );
+    traps.forEach((t, i) => {
+      const s = spikes[i];
+      expect(s?.tile).toEqual({ col: t.col, row: t.row });
+      expect(s?.phase).toBe(Math.floor(tileRng(seed, t.col + 1000, t.row + 1000)() * 4800));
+      if (t.type === 'wallSpike') expect(s).toMatchObject({ kind: 'wallSpike', axis: t.axis });
+    });
   });
 
   it('levelSpikes is empty on a level without spikes', () => {
