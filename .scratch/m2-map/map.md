@@ -32,9 +32,11 @@ A milestone-2 spec at `.scratch/m2-slice/spec.md`, split into `ready-for-agent` 
 - [Does the player see a mummy before it sees them?](issues/08-mummy-readability.md): only from 4–5 tiles south (1.2% of level-4 sightings; v2 showed every row, so it never had this blind spot). Aware off-screen mummies get DOM edge markers (`!`/`?` plus a chevron). Camera lead and south bias are rejected because they turn a chasing mummy's eyes away from the camera. The patrol glow stays 1.85.
 - [Do levels 2–4's flames make the pool slots pop?](issues/11-flame-pool-load.md): a little, at most 1.5× the pressure of level 0 (which already averages 8 flames). The pool slots go from 4 to 6 at about 0.12 ms each, and the allocator stays as it is. On level 4 a firing flame in frame then lacks its pool 0.15% of the time, down from 1.42%. The agent made the call without a visual check.
 
+- [Write the milestone-2 spec](issues/06-m2-spec.md): [the M2 spec](../m2-slice/spec.md) is written, validated twice (both rounds REVISE, every finding applied) and split into 20 tickets. Validation found that the frame-budget MSAA fix targets the wrong composer buffer (corrected on that ticket). ADR 0003 gained the spawn safe zone and round-to-nearest.
+
 ## Not yet specified
 
-Nothing left. Every patch has graduated and resolved, so only [the M2 spec](issues/06-m2-spec.md) remains.
+Nothing left. The destination is reached: the spec is split into `ready-for-agent` tickets.
 
 ## Out of scope
 

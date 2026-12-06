@@ -34,3 +34,7 @@ Numbers and method: [Milestone-2 frame budget](../../../docs/perf/frame-budget.m
 - Vine culling (M1 ticket 20's optional item, at most 0.2 ms) is dropped. It isn't worth it at a 6 ms frame.
 
 Not done here, and left to the spec: the fix itself, and the check that the M1 sign-offs' screenshots are unchanged by it (the output should be bit-identical).
+
+## Comments
+
+- 2026-12-06 (correction, found by the M2 spec's validation): in three r187 the scene renders into `renderTarget2`, not `renderTarget1`. `EffectComposer` starts with `readBuffer = renderTarget2` and `RenderPass` draws into `readBuffer`, and the shipped chain swaps twice a frame (vignette, output). So the `renderTarget2.samples = 0` taken above strips the **scene's** MSAA and keeps the vignette buffer at 4×. "Identical output" was never checked, so the 10.7 → 6.0 ms figure is unproven. The decision's intent stands (MSAA on the scene only, identical output). [Milestone 2 spec](../../m2-slice/spec.md) ticket 01 implements it on the correct target, gates it on pixel identity, and re-benches. M2 fits either way (level 4 is about 11.2 ms fenced with no headroom option).
