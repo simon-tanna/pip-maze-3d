@@ -19,7 +19,7 @@ import bpy  # noqa: E402
 
 from render_character import GAME_PITCH_DEG, SHOTS, render_all  # noqa: E402
 
-EXPECTED = ("front", "three-quarter", "side", "back", "walk", "game", "game-zoom", "pair")
+EXPECTED = ("front", "three-quarter", "side", "back", "walk", "game", "game-zoom", "pair", "pair-zoom")
 
 
 def main() -> None:

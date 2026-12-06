@@ -5,7 +5,7 @@ Builds the character with build_<name>.build() (Pip: build_pip.py) and renders, 
 and the Khronos PBR Neutral view transform (the game's NeutralToneMapping):
   * <prefix>-front / -three-quarter / -side / -back: a studio turnaround on CREAM, lit by
     a SAND key from the upper left, an AMBIENT world fill and nothing warm;
-  * <prefix>-walk: one walk cycle side-on, every other frame, left to right;
+  * <prefix>-walk: one walk cycle side-on in eight frames, left to right;
   * <prefix>-game: the full 1920x1080 frame from the in-game camera (look.camera: 7 m
     back, 15.7 m up, 57 deg vertical fov, so about a 66 deg pitch) over a FLOOR plane,
     lit like the chamber: a SAND key from the north-west at 57.5 deg, an AMBIENT /
@@ -15,7 +15,8 @@ and the Khronos PBR Neutral view transform (the game's NeutralToneMapping):
     (nearest), so the face can be judged at game scale;
   * <prefix>-pair: the same frame and rig with the partner (default Pip) where the camera
     chases the hero and the character one tile (TILE_SIZE) north of it, both in their
-    idle rest pose, facing south. For the mummy: the mummy one tile north of Pip.
+    idle rest pose, facing south. For the mummy: the mummy one tile north of Pip;
+  * <prefix>-pair-zoom: both characters' pixels from the pair shot, enlarged 4x.
 
 Light values mirror src/render/look/lights.ts by hand (Blender can't import TS); they are
 an approximation for comparing iterations, not a substitute for the in-game view.
@@ -44,8 +45,9 @@ from lib.paths import REPO_ROOT  # noqa: E402
 
 # Turnaround yaw of the character (degrees about +Z) per shot; the camera stays on the -Y side.
 TURNAROUND = {"front": 0.0, "three-quarter": 35.0, "side": 90.0, "back": 180.0}
-SHOTS = (*TURNAROUND, "walk", "game", "game-zoom", "pair")
-WALK_FRAMES = range(0, 16, 2)  # one cycle of the 16-frame walk, every other frame
+SHOTS = (*TURNAROUND, "walk", "game", "game-zoom", "pair", "pair-zoom")
+WALK_STRIP = 8  # frames of one walk cycle in the strip (Pip's 16-frame walk: every other frame)
+TURNTABLE_HEIGHT = 1.5  # the turntable frames Pip's 1.5 m; a taller character pulls it back
 DEFAULT_OUT = REPO_ROOT / "docs" / "art" / "m2"
 
 # look.camera and look.lights defaults (src/render/look/*.ts).
@@ -207,6 +209,12 @@ def _tile(paths: list[Path], dst: Path) -> None:
     bpy.data.images.remove(out)
 
 
+def _height(mesh) -> float:
+    """The character's rest height: the top of its deformed mesh."""
+    ev = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    return max((ev.matrix_world @ v.co).z for v in ev.data.vertices)
+
+
 def _render(scene, cam, path: Path) -> None:
     scene.camera = cam
     scene.render.filepath = str(path)
@@ -272,7 +280,8 @@ def _render_shots(arm, mesh, stash: Path, out_dir: Path, prefix: str, scale, sam
     key = _light("key", "SUN", "KEY", 4.5, (0, 0, 10), _sun_rotation(-140.0, 50.0))
     # No studio shadows: EEVEE's shadow terminator stair-steps every bevel at this size.
     key.data.use_shadow = False
-    cam = _camera("turntable", [0.0, -6.0, 1.3], [0.0, 0.0, 0.76], 16.0)
+    fit = max(1.0, _height(mesh) / TURNTABLE_HEIGHT)
+    cam = _camera("turntable", [0.0, -6.0 * fit, 1.3 * fit], [0.0, 0.0, 0.76 * fit], 16.0)
     for shot, yaw in TURNAROUND.items():
         arm.rotation_euler = (0.0, 0.0, math.radians(yaw))
         path = out_dir / f"{prefix}-{shot}.png"
@@ -282,10 +291,12 @@ def _render_shots(arm, mesh, stash: Path, out_dir: Path, prefix: str, scale, sam
     # Walk strip: one cycle side-on, frames left to right, on the same backdrop.
     arm.rotation_euler = (0.0, 0.0, math.radians(TURNAROUND["side"]))
     idle = arm.animation_data.action
-    arm.animation_data.action = bpy.data.actions["walk"]
+    walk = bpy.data.actions["walk"]
+    arm.animation_data.action = walk
+    start, end = (round(f) for f in walk.frame_range)
     scene.render.resolution_x, scene.render.resolution_y = 384, 512
     frames = []
-    for f in WALK_FRAMES:
+    for f in range(start, end, max(1, (end - start) // WALK_STRIP)):
         scene.frame_set(f)
         path = out_dir / f"{prefix}-walk-{f:02d}.png"
         _render(scene, cam, path)
@@ -324,11 +335,15 @@ def _render_shots(arm, mesh, stash: Path, out_dir: Path, prefix: str, scale, sam
     _, partner_mesh = _append(stash)
     arm.location = (0.0, TILE_SIZE, 0.0)
     scene.frame_set(0)
-    _render(scene, cam, out_dir / f"{prefix}-pair.png")
+    pair = out_dir / f"{prefix}-pair.png"
+    _render(scene, cam, pair)
+    near, far = _bounds_ndc(scene, cam, partner_mesh), _bounds_ndc(scene, cam, mesh)
+    both = (min(near[0], far[0]), min(near[1], far[1]), max(near[2], far[2]), max(near[3], far[3]))
+    _zoom(pair, out_dir / f"{prefix}-pair-zoom.png", both, margin=0.15)
     return {
         "game_height_px_1080": (bounds[3] - bounds[1]) * 1080,
-        "pair_character_ndc": _bounds_ndc(scene, cam, mesh),
-        "pair_partner_ndc": _bounds_ndc(scene, cam, partner_mesh),
+        "pair_character_ndc": far,
+        "pair_partner_ndc": near,
     }
 
 
