@@ -24,7 +24,7 @@ Prototype: branch `prototype/flame-pools` (3921aae, not merged). `tests/unit/pro
 
 ### What the measurement shows
 
-Over 150 seeds per level, Pip walks the fair route (start → keys → chest) at 120 ms a tile and waits before a flame tile until it's safe to cross. The game camera follows (lag, lead, 16:9), and the real allocator runs on fake lights every frame. A flame is *starved* when it's in frame and has been firing for 200 ms or more, but its pool is below half of peak.
+Over 150 seeds per level, Pip walks the fair route (start → keys → chest) at 120 ms a tile and waits before a flame tile until it's safe to cross. The game camera follows (lag, lead, 16:9), and the real allocator runs on fake lights every frame. A flame is _starved_ when it's in frame and has been firing for 200 ms or more, but its pool is below half of peak.
 
 | Level | Flames, mean / max | Starved, 4 slots | Pool lost mid-fire, per min | Pool arrives late, per min |
 | ----- | ------------------ | ---------------- | --------------------------- | -------------------------- |
