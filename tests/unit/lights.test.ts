@@ -14,11 +14,11 @@ const lightsIn = (scene: Scene) => {
 };
 
 describe('light rig', () => {
-  it('adds exactly key + hemisphere + torch + 4 pool slots, all direct children of the scene', () => {
+  it('adds exactly key + hemisphere + torch + 6 pool slots, all direct children of the scene', () => {
     const scene = new Scene();
     const rig = createLightRig(scene);
     const all = lightsIn(scene);
-    expect(all).toHaveLength(7);
+    expect(all).toHaveLength(9);
     for (const l of all) expect(l.parent).toBe(scene);
     expect(rig.pools).toHaveLength(look.lights.poolSlots);
     expect(all.filter((l) => l.castShadow)).toEqual([rig.key]);
@@ -83,6 +83,8 @@ describe('light rig', () => {
       [15, 7],
       [11, 3],
       [11, 11],
+      [7, 3],
+      [15, 11],
     ]);
     for (const p of rig.pools) expect(p.position.y).toBe(look.lights.poolHeight);
   });

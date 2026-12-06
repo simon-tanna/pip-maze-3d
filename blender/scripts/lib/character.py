@@ -8,6 +8,8 @@ export_glb(..., profile="skinned") can rewrite their Base Color from palette.jso
 Every builder starts from reset_scene(), which also forgets the material cache.
 """
 
+import math
+
 import bmesh
 import bpy
 from mathutils import Euler, Matrix, Vector
@@ -200,3 +202,87 @@ def action(arm, name: str, keys: dict):
                 pb.keyframe_insert(data_path=prop, frame=frame)
     rest_pose(arm)
     return act
+
+
+def _frame(a, b, up=[1.0, 0.0, 0.0]) -> Matrix:
+    """A transform taking local +Z to the direction a -> b (local X kept as near `up` as it
+    can be), with the origin at `a`."""
+    a, b = Vector(a), Vector(b)
+    z = (b - a).normalized()
+    x = Vector(up) - Vector(up).dot(z) * z
+    if x.length < 1e-6:
+        x = Vector([0.0, 1.0, 0.0]) - z.y * z
+    x.normalize()
+    y = z.cross(x)
+    m = Matrix((x, y, z)).transposed().to_4x4()
+    m.translation = a
+    return m
+
+
+def tube(name, a, b, r0, r1, bone, colour, segments=16, *, tilt=0.0):
+    """A capped, tapered tube from point `a` (radius r0) to point `b` (radius r1).
+
+    `tilt` (radians) tips the tube's cross-section about its local X: a wrap that spirals
+    instead of ringing the limb square.
+    """
+    length = (Vector(b) - Vector(a)).length
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=segments, radius1=r0, radius2=r1, depth=length)
+    for v in bm.verts:
+        v.co.z += length / 2
+    for f in bm.faces:
+        f.smooth = abs(f.normal.z) < 0.9
+    xf = _frame(a, b)
+    if tilt:
+        xf = xf @ about((0.0, 0.0, length / 2), (tilt, 0.0, 0.0))
+    return rigid(name, bm, bone, colour, xf)
+
+
+def bar(name, a, b, width, thick, bone, colour, *, up=[1.0, 0.0, 0.0]):
+    """A flat plank from `a` to `b`, `width` along `up` (a loose bandage strip)."""
+    length = (Vector(b) - Vector(a)).length
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    for v in bm.verts:
+        v.co.x *= width
+        v.co.y *= thick
+        v.co.z = (v.co.z + 0.5) * length
+    return rigid(name, bm, bone, colour, _frame(a, b, up))
+
+
+def lathe(name, centre, profile, scale, bone, colour, segments=24, *, xf=None):
+    """A smooth solid of revolution about the vertical through `centre` (x, y).
+
+    `profile` is [(z, r)] from bottom to top; each ring is r * scale (x, y), so a lathe can
+    be oval (a ribcage deeper than it is wide). Both ends are capped flat.
+    """
+    bm = bmesh.new()
+    rings = []
+    for z, r in profile:
+        ring = []
+        for i in range(segments):
+            t = 2 * math.pi * i / segments
+            ring.append(bm.verts.new((centre[0] + r * scale[0] * math.cos(t), centre[1] + r * scale[1] * math.sin(t), z)))
+        rings.append(ring)
+    for lo, hi in zip(rings, rings[1:]):
+        for i in range(segments):
+            j = (i + 1) % segments
+            bm.faces.new((lo[i], lo[j], hi[j], hi[i])).smooth = True
+    bm.faces.new(list(reversed(rings[0])))
+    bm.faces.new(rings[-1])
+    bm.normal_update()
+    return rigid(name, bm, bone, colour, xf)
+
+
+def two_bone(shoulder, wrist, upper: float, lower: float, pole) -> Vector:
+    """The elbow (or knee) of a two-bone chain from `shoulder` to `wrist`, bent towards
+    `pole`. The wrist must be within reach (upper + lower)."""
+    s, w = Vector(shoulder), Vector(wrist)
+    d = (w - s).length
+    if d >= upper + lower:
+        raise ValueError(f"two_bone: {d:.3f} m is out of reach of {upper + lower:.3f} m")
+    u = (w - s).normalized()
+    along = (upper**2 - lower**2 + d**2) / (2 * d)
+    h = math.sqrt(max(upper**2 - along**2, 0.0))
+    p = Vector(pole) - Vector(pole).dot(u) * u
+    return s + along * u + h * p.normalized()

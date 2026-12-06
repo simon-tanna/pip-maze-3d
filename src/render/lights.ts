@@ -47,12 +47,17 @@ export interface LightRigFrame {
   poolsAtPeak?: boolean;
 }
 
-/** Where the bench puts the pool slots: two tiles west, east, north and south of the hero. */
+/**
+ * Where the bench puts the pool slots: two tiles west, east, north and south of the hero,
+ * then two tiles out on the north-west and south-east diagonals.
+ */
 const BENCH_SPOTS = [
   [-2, 0],
   [2, 0],
   [0, -2],
   [0, 2],
+  [-2, -2],
+  [2, 2],
 ] as const;
 
 /** North-west in world space: north is -z, west is -x. */
