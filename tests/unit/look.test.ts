@@ -35,7 +35,7 @@ describe('look', () => {
     expect(look.renderer.msaaSamples).toBe(4);
     expect(look.lights.keyElevationDeg).toBeGreaterThanOrEqual(55);
     expect(look.lights.keyElevationDeg).toBeLessThanOrEqual(60);
-    expect(look.lights.poolSlots).toBe(4);
+    expect(look.lights.poolSlots).toBe(6);
   });
 
   it('registers every section with the panel registry', () => {

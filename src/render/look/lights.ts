@@ -22,8 +22,11 @@ export const lights = section(
     torchHeight: 1.6,
     /** Metres in front of the hero (south, toward the camera). */
     torchLeadSouth: 0.9,
-    /** Fixed slot count; ticket 02's light bench confirms it. Not tunable at runtime. */
-    poolSlots: 4,
+    /**
+     * Fixed slot count, raised from 4 to 6 by M2 ticket 02 (map ticket 11: about 0.12 ms
+     * of GPU time a slot). Not tunable at runtime.
+     */
+    poolSlots: 6,
     poolIntensity: 8,
     /** A firing flame's pool light is poolIntensity × poolPeakScale. */
     poolPeakScale: 2,
