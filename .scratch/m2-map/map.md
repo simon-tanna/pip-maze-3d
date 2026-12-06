@@ -30,10 +30,11 @@ A milestone-2 spec at `.scratch/m2-slice/spec.md`, split into `ready-for-agent` 
 - [What frame-time budget do spikes and a mummy need, and which headroom option pays for it?](issues/05-frame-budget.md): spikes and a mummy cost under about 0.5 ms, so M2 fits. The frame's hidden cost was 4× MSAA on the composer's second buffer, and making it single-sample takes 10.7 → 6.0 ms with identical output (taken). Bloom stays full resolution, shadows refresh every frame, and the first-coin hitch is accepted as a likely bench artefact. The bench now runs ABBA with a fenced GPU metric ([numbers](../../docs/perf/frame-budget.md)).
 - [Does a mummy kill get its own death beat?](issues/09-death-by-mummy.md): a small one. The sim records a death cause, so a mummy kill flashes Pip `CURSE` (under bloom; the palette reservation is amended) and knocks Pip away from the mummy. Everything else in M1's sequence is shared. No grab, no camera beat, and afterwards the mummy behaves at v2 parity (its "?" Search at the kill spot is the beat).
 - [Does the player see a mummy before it sees them?](issues/08-mummy-readability.md): only from 4–5 tiles south (1.2% of level-4 sightings; v2 showed every row, so it never had this blind spot). Aware off-screen mummies get DOM edge markers (`!`/`?` plus a chevron). Camera lead and south bias are rejected because they turn a chasing mummy's eyes away from the camera. The patrol glow stays 1.85.
+- [Do levels 2–4's flames make the pool slots pop?](issues/11-flame-pool-load.md): a little, at most 1.5× the pressure of level 0 (which already averages 8 flames). The pool slots go from 4 to 6 at about 0.12 ms each, and the allocator stays as it is. On level 4 a firing flame in frame then lacks its pool 0.15% of the time, down from 1.42%. The agent made the call without a visual check.
 
 ## Not yet specified
 
-Nothing yet: the flame-pool patch graduated into [Do levels 2–4's flames make the pool slots pop?](issues/11-flame-pool-load.md).
+Nothing left. Every patch has graduated and resolved, so only [the M2 spec](issues/06-m2-spec.md) remains.
 
 ## Out of scope
 
