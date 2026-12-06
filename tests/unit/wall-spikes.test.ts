@@ -26,6 +26,14 @@ const CASES: [number, number][] = [
   ...baseline.filter((b) => b.i >= 2 && b.i <= 4).map((b): [number, number] => [b.i, b.seed]),
   ...[2, 3, 4].flatMap((i) => SEEDS.map((s): [number, number] => [i, s])),
 ];
+const levels = new Map<string, GeneratedLevel>();
+/** `generateLevel(i, seed)`, generated once per file. */
+function level(i: number, seed: number): GeneratedLevel {
+  const k = `${i}/${seed}`;
+  const l = levels.get(k) ?? generateLevel(i, seed);
+  levels.set(k, l);
+  return l;
+}
 
 function patrolTiles(l: GeneratedLevel): Set<string> {
   const out = new Set<string>();
@@ -56,7 +64,7 @@ function stops(l: GeneratedLevel) {
 describe('wall spike placement on levels 2–4', () => {
   it('places one wall spike per floor spike, each a walled corridor tile of its axis', () => {
     for (const [i, seed] of CASES) {
-      const l = generateLevel(i, seed);
+      const l = level(i, seed);
       const where = `level ${i} seed ${seed}`;
       const wallSpikes = l.traps.filter(isWallSpike);
       const floorSpikes = l.traps.filter((t) => t.type === 'spike');
@@ -74,7 +82,7 @@ describe('wall spike placement on levels 2–4', () => {
 
   it('keeps every wall spike off other hazards, pickups, the spawn zone and mummy patrols', () => {
     for (const [i, seed] of CASES) {
-      const l = generateLevel(i, seed);
+      const l = level(i, seed);
       const where = `level ${i} seed ${seed}`;
       const statics = l.traps.filter((t) => t.type !== 'mummy');
       const tiles = statics.map(key);
@@ -104,7 +112,7 @@ describe('wall spike placement on levels 2–4', () => {
   it('puts Math.round(0.6 · count) on the route when room allows, keeps REST_GAP and stays fair', () => {
     let full = 0;
     for (const [i, seed] of CASES) {
-      const l = generateLevel(i, seed);
+      const l = level(i, seed);
       const where = `level ${i} seed ${seed}`;
       const fair = isFair(l);
       if (!fair.fair) throw new Error(`${where}: ${fair.reason}`);

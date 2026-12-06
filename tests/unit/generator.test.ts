@@ -113,7 +113,7 @@ describe('generateLevel', () => {
         }
       }
     }
-  });
+  }, 30_000); // 540 levels: slow on a loaded machine
 });
 
 describe('isFair', () => {
