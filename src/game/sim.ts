@@ -11,8 +11,8 @@
  * - `levelMs` is the level's hazard clock: 0 when `entering` begins.
  * - Pickups (`@core/pickups`) run on landing, after `landed`, in v2's order coin → key →
  *   chest. Coins bank at once into the `Session` total, which outlives the level's sim.
- * - Whole-tile hazards (`@core/hazards`): flames and floor spikes (and ticket 07's wall
- *   spikes) share one path. Each kind supplies its clock and its lethal state (a flame's
+ * - Whole-tile hazards (`@core/hazards`): flames, floor spikes and wall spikes (ADR 0003)
+ *   share one path. Each kind supplies its clock and its lethal state (a flame's
  *   `on`, a spike's `up`) in `TILE_HAZARD_KINDS`. A hazard kills the hero on its tile while
  *   lethal: checked on landing (before pickups, so a death beats the chest) and when it
  *   goes live (the occupant re-check). Kills happen only while `playing`, never while
@@ -168,20 +168,19 @@ export interface FlameNow extends Flame {
   intoMs: number;
 }
 
-/** A spike and its state on the hazard clock now (`kind` tells the floor from ticket 07's wall). */
-export interface SpikeNow extends Spike {
-  kind: 'floorSpike' | 'wallSpike';
+/** A spike (floor or wall, by `kind`; a wall spike carries its `axis`) and its state now. */
+export type SpikeNow = Spike & {
   state: SpikeState;
   /** Ms into `state` on the same clock (`spikeClock`): what the spike view animates from. */
   intoMs: number;
-}
+};
 
 /** A blade and its angle θ on the hazard clock now (degrees, `@core/blade`). */
 export interface BladeNow extends Blade {
   angle: number;
 }
 
-/** What `load` swaps in: the map, its pickups, its flames, floor spikes and blades (default none). */
+/** What `load` swaps in: the map, its pickups, flames, floor and wall spikes, blades (default none). */
 export type SimLevel = {
   map: TileMap;
   flames?: readonly Flame[];
@@ -265,7 +264,7 @@ export interface SimOptions {
   session?: Session;
   /** The level's flames (default: none). */
   flames?: readonly Flame[];
-  /** The level's floor spikes (default: none). */
+  /** The level's floor and wall spikes (default: none). */
   spikes?: readonly Spike[];
   /** The level's blades (default: none). */
   blades?: readonly Blade[];
@@ -327,15 +326,14 @@ export function createSim({
       state: undefined,
     });
     flameCount = flames.length;
-    tileHazards = [
-      ...flames.map((f) => entry('flame', f)),
-      ...spikes.map((s) => entry('floorSpike', s)),
-    ];
+    tileHazards = [...flames.map((f) => entry('flame', f)), ...spikes.map((s) => entry(s.kind, s))];
+    // One record per spike per level; `spikes()` refreshes their state in place.
+    spikesNow = spikes.map((sp) => ({ ...sp, state: 'off', intoMs: 0 }));
   };
-  setTileHazards(initialFlames, initialSpikes);
   /** What `flames()` and `spikes()` return: reused, so the per-frame calls allocate no array. */
   const flamesNow: FlameNow[] = [];
-  const spikesNow: SpikeNow[] = [];
+  let spikesNow: SpikeNow[] = [];
+  setTileHazards(initialFlames, initialSpikes);
   let blades: readonly Blade[] = initialBlades;
   let death: Death | null = null;
   let diedAtMs: number | null = null;
@@ -587,22 +585,8 @@ export function createSim({
     },
     spikes: () => {
       const t = levelMs();
-      const count = tileHazards.length - flameCount;
-      spikesNow.length = count;
-      for (let i = 0; i < count; i++) {
-        const s = tileHazards[flameCount + i];
-        if (!s || s.type === 'flame') continue;
-        const now = (spikesNow[i] ??= {
-          kind: s.type,
-          tile: s.tile,
-          phase: 0,
-          state: 'off',
-          intoMs: 0,
-        });
-        const c = spikeClock(t, s.phase);
-        now.kind = s.type;
-        now.tile = s.tile;
-        now.phase = s.phase;
+      for (const now of spikesNow) {
+        const c = spikeClock(t, now.phase);
         now.state = c.state;
         now.intoMs = c.intoMs;
       }
