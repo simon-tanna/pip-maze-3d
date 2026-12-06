@@ -5,6 +5,8 @@
 export interface FrameSummary {
   frames: number;
   meanMs: number;
+  /** Nearest-rank median. */
+  medianMs: number;
   /** Nearest-rank 95th percentile. */
   p95Ms: number;
   worstMs: number;
@@ -32,8 +34,10 @@ export function createFrameStats(window = 10_800): FrameStats {
       count = Math.min(count + 1, window);
     },
     summary() {
-      if (count === 0) return { frames: 0, meanMs: 0, p95Ms: 0, worstMs: 0, over33: 0 };
+      if (count === 0)
+        return { frames: 0, meanMs: 0, medianMs: 0, p95Ms: 0, worstMs: 0, over33: 0 };
       const sorted = samples.slice(0, count).sort();
+      const rank = (q: number) => round(sorted[Math.ceil(q * count) - 1] ?? 0);
       let sum = 0;
       let over33 = 0;
       for (const ms of sorted) {
@@ -43,7 +47,8 @@ export function createFrameStats(window = 10_800): FrameStats {
       return {
         frames: count,
         meanMs: round(sum / count),
-        p95Ms: round(sorted[Math.ceil(0.95 * count) - 1] ?? 0),
+        medianMs: rank(0.5),
+        p95Ms: rank(0.95),
         worstMs: round(sorted[count - 1] ?? 0),
         over33,
       };

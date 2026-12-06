@@ -3,19 +3,37 @@
  *
  *   BENCH=1 DEV_PORT=5199 pnpm exec playwright test --project=gpu
  *   BENCH=1 BENCH_CAPPED=1 DEV_PORT=5199 pnpm exec playwright test --project=gpu
+ *   BENCH=1 BENCH_BASE_URL=http://localhost:5198 DEV_PORT=5199 pnpm exec playwright test --project=gpu
  *
- * Each pass boots seed 42 fresh and unpaused (the rAF loop drives the sim), resets the
- * frame stats once level 0 is playing, then walks level 0's route and level 1's in real
- * time: keys held on the wall clock through `__game.sim.press/release`, never `advance`.
- * A move releases its key on its last step's start (the sim's `step` event), so held-key
- * chaining stops exactly there. Hazards ignore the hero (still drawn and animated) so a
- * wall-clock walk can't die on a timing it doesn't control. The level transition and the
- * key's hit-stop are waited out, and stay in the recorded frames.
+ * A pass is two fresh boots of seed 42's level 0:
  *
- * Records `__game.stats.summary()` and the peak `renderer.info.render.triangles` of any
- * single render call (the scene pass, shadow maps included), over `BENCH_PASSES` passes
- * (default 3; each a fresh boot), then prints
- * one `[bench] {...}` line with the median of each field. Results: docs/perf/vines-bench.md.
+ * 1. **Fenced GPU time.** The hero stays parked on the start tile, the sim pauses and the
+ *    rAF loop stops. Each sample is 3 warm `composer.render()` calls, a `readPixels` (it
+ *    waits for the GPU), `FENCE_RENDERS` back-to-back renders, then `readPixels` again; the
+ *    pass reports the median of `FENCE_SAMPLES` samples as `fencedMs`. It measures the work
+ *    per frame to about ±0.1 ms and ignores frame pacing (`EXT_disjoint_timer_query` is
+ *    unusable under ANGLE Metal).
+ * 2. **Real-time walk.** The rAF loop drives the sim, the frame stats reset once level 0
+ *    plays, then level 0's route and level 1's are walked in real time: keys held on the
+ *    wall clock through `__game.sim.press/release`, never `advance`. A move releases its key
+ *    on its last step's start (the sim's `step` event), so held-key chaining stops exactly
+ *    there. Hazards ignore the hero (still drawn and animated) so a wall-clock walk can't
+ *    die on a timing it doesn't control. The level transition and the key's hit-stop are
+ *    waited out, and stay in the recorded frames. Records `__game.stats.summary()` and the
+ *    peak `renderer.info.render.triangles` of any single render call.
+ *
+ * **One build** (default): `BENCH_PASSES` passes (default 3), then one `[bench] {...}` line
+ * with the median of each field.
+ *
+ * **Baseline vs candidate** (`BENCH_BASE_URL` set to a second dev server, e.g. a worktree
+ * of the baseline commit on another `DEV_PORT`): the candidate is this checkout's server.
+ * The builds alternate pass by pass in ABBA order (AB, BA, AB, …) and each pair yields a
+ * candidate − baseline delta. A pass is in the **slow regime** (the fanless laptop drifts
+ * into a throttled mode for minutes at a time) when its walk's p95 is above `SLOW_RATIO` ×
+ * its median frame, or its fenced time is above `FENCE_SLOW_RATIO` × its build's best in
+ * the run (a uniform slowdown the ratio misses); a pair with a slow side is discarded and
+ * redone, up to `BENCH_PASSES` × 3 pairs in all. Prints each pair, then one `[bench:ab] {...}` line with
+ * the median delta of each field over the kept pairs. Method: docs/perf/frame-budget.md.
  */
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -23,21 +41,31 @@ import type { FrameSummary } from '../../src/render/frame-stats';
 import type { DevGameWindow, Move } from './fixtures/game';
 import { BOOT_TIMEOUT, LEVEL_0, LEVEL_1, routeMoves } from './fixtures/game';
 
-/** Passes per run: `BENCH_PASSES` (default 3). */
+/** Passes per run (one build), or kept pairs (baseline vs candidate): `BENCH_PASSES`. */
 const PASSES = Number(process.env['BENCH_PASSES'] ?? 3);
+/** The baseline build's dev server; unset benches this checkout alone. */
+const BASE_URL = process.env['BENCH_BASE_URL'];
+/** A walk with p95 above this × its median frame ran in the slow regime. */
+const SLOW_RATIO = 2;
+/** A pass whose fenced time is above this × its build's best in the run ran slow too. */
+const FENCE_SLOW_RATIO = 1.5;
+const FENCE_RENDERS = 20;
+const FENCE_SAMPLES = 9;
 
 interface BenchWindow extends DevGameWindow {
   __game: DevGameWindow['__game'] & {
     stats: { summary(): FrameSummary; reset(): void };
+    composer: { render(): void };
     renderer: {
       getContext(): WebGLRenderingContext | WebGL2RenderingContext;
       render(...args: unknown[]): void;
+      setAnimationLoop(callback: null): void;
       info: { render: { triangles: number } };
     };
   };
 }
 
-type PassResult = FrameSummary & { peakTriangles: number };
+type PassResult = FrameSummary & { peakTriangles: number; fencedMs: number };
 
 interface Level {
   index: number;
@@ -54,8 +82,9 @@ const LEVELS: Level[] = [
 
 test.skip(process.env['BENCH'] !== '1', 'the bench runs only with BENCH=1');
 
-async function boot(page: Page): Promise<void> {
-  await page.goto(`/${LEVEL_0.query}`);
+/** Boot `origin` (a server root, or '' for Playwright's baseURL) fresh and unpaused. */
+async function boot(page: Page, origin: string): Promise<void> {
+  await page.goto(`${origin}/${LEVEL_0.query}`);
   await expect(page.locator('body')).toHaveAttribute('data-ready', 'true', {
     timeout: BOOT_TIMEOUT,
   });
@@ -72,8 +101,35 @@ function gpuString(page: Page): Promise<string> {
   });
 }
 
-/** One real-time pass over both levels, in the page. */
-function walkPass(page: Page): Promise<PassResult> {
+/** Median ms per `composer.render()`, fenced by `readPixels`, with the loop stopped. */
+function fencedPass(page: Page): Promise<number> {
+  return page.evaluate(
+    async ({ renders, samples }) => {
+      const g = (window as unknown as BenchWindow).__game;
+      g.sim.pause();
+      await new Promise<void>((r) => requestAnimationFrame(() => r()));
+      g.renderer.setAnimationLoop(null);
+      const gl = g.renderer.getContext();
+      const px = new Uint8Array(4);
+      const fence = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      const times: number[] = [];
+      for (let s = 0; s < samples; s++) {
+        for (let i = 0; i < 3; i++) g.composer.render();
+        fence();
+        const t0 = performance.now();
+        for (let i = 0; i < renders; i++) g.composer.render();
+        fence();
+        times.push((performance.now() - t0) / renders);
+      }
+      times.sort((a, b) => a - b);
+      return Math.round((times[Math.floor(samples / 2)] ?? Number.NaN) * 100) / 100;
+    },
+    { renders: FENCE_RENDERS, samples: FENCE_SAMPLES },
+  );
+}
+
+/** One real-time walk over both levels, in the page. */
+function walkPass(page: Page): Promise<Omit<PassResult, 'fencedMs'>> {
   return page.evaluate(async (levels) => {
     const g = (window as unknown as BenchWindow).__game;
     const { sim } = g;
@@ -141,32 +197,102 @@ function walkPass(page: Page): Promise<PassResult> {
   }, LEVELS);
 }
 
+/** One pass of the build at `origin`: fenced GPU time, then the walk, each on a fresh boot. */
+async function pass(page: Page, origin: string): Promise<PassResult> {
+  await boot(page, origin);
+  const fencedMs = await fencedPass(page);
+  await boot(page, origin);
+  return { ...(await walkPass(page)), fencedMs };
+}
+
+/** A baseline built before `medianMs` existed falls back to its mean. */
+const slow = (p: PassResult) => p.p95Ms > SLOW_RATIO * (p.medianMs ?? p.meanMs);
+
 function median(values: number[]): number {
   const s = [...values].sort((a, b) => a - b);
   return s[Math.floor(s.length / 2)] ?? Number.NaN;
+}
+
+const round = (n: number) => Math.round(n * 100) / 100;
+
+function medians(passes: PassResult[]): Record<string, number> {
+  const fields = Object.keys(passes[0] ?? {}) as (keyof PassResult)[];
+  return Object.fromEntries(fields.map((f) => [f, round(median(passes.map((p) => p[f])))]));
 }
 
 test('frame time over levels 0 and 1, real time on a real GPU', async ({ page }) => {
   if (!Number.isInteger(PASSES) || PASSES < 1) {
     throw new Error(`BENCH_PASSES must be a positive integer (got ${process.env['BENCH_PASSES']})`);
   }
-  test.setTimeout(PASSES * 120_000);
   const capped = process.env['BENCH_CAPPED'] === '1';
+  const maxPairs = PASSES * 3;
+  test.setTimeout((BASE_URL ? maxPairs * 2 : PASSES) * 150_000);
 
-  await boot(page);
+  await boot(page, '');
   const gpu = await gpuString(page);
   if (/swiftshader/i.test(gpu)) throw new Error(`bench needs a real GPU (renderer: ${gpu})`);
 
-  const passes: PassResult[] = [];
-  for (let i = 0; i < PASSES; i++) {
-    if (i > 0) await boot(page);
-    const result = await walkPass(page);
-    console.log(`[bench:pass ${i + 1}] ${JSON.stringify(result)}`);
-    passes.push(result);
+  if (!BASE_URL) {
+    const passes: PassResult[] = [];
+    for (let i = 0; i < PASSES; i++) {
+      const result = await pass(page, '');
+      console.log(`[bench:pass ${i + 1}] ${JSON.stringify({ ...result, slow: slow(result) })}`);
+      passes.push(result);
+    }
+    console.log(`[bench] ${JSON.stringify({ capped, gpu, passes: PASSES, ...medians(passes) })}`);
+    expect(passes.every((p) => p.frames > 0)).toBe(true);
+    return;
   }
 
-  const fields = Object.keys(passes[0] ?? {}) as (keyof PassResult)[];
-  const medians = Object.fromEntries(fields.map((f) => [f, median(passes.map((p) => p[f]))]));
-  console.log(`[bench] ${JSON.stringify({ capped, gpu, passes: PASSES, ...medians })}`);
-  expect(passes.every((p) => p.frames > 0)).toBe(true);
+  const base = BASE_URL.replace(/\/$/, '');
+  type Pair = { base: PassResult; candidate: PassResult };
+  const all: Pair[] = [];
+  // Each build's best fenced time so far: a whole-machine slowdown shifts every frame
+  // alike, so the walk's p95/median ratio misses it, but its fenced time stands out.
+  const best = { base: Infinity, candidate: Infinity };
+  const fencedSlow = (p: Pair) =>
+    p.base.fencedMs > FENCE_SLOW_RATIO * best.base ||
+    p.candidate.fencedMs > FENCE_SLOW_RATIO * best.candidate;
+  const keptPairs = () => all.filter((p) => !slow(p.base) && !slow(p.candidate) && !fencedSlow(p));
+  while (keptPairs().length < PASSES && all.length < maxPairs) {
+    // ABBA: even pairs run the baseline first, odd pairs the candidate first.
+    const baseFirst = all.length % 2 === 0;
+    const first = await pass(page, baseFirst ? base : '');
+    const second = await pass(page, baseFirst ? '' : base);
+    const pair = baseFirst
+      ? { base: first, candidate: second }
+      : { base: second, candidate: first };
+    all.push(pair);
+    best.base = Math.min(best.base, pair.base.fencedMs);
+    best.candidate = Math.min(best.candidate, pair.candidate.fencedMs);
+    console.log(`[bench:pair ${all.length}] ${JSON.stringify(pair)}`);
+  }
+  // Judged against the final bests: a pair kept early can turn out slow later.
+  const kept = keptPairs();
+  all.forEach((p, i) => {
+    if (kept.includes(p)) return;
+    const why = slow(p.base) || slow(p.candidate) ? 'walk p95' : 'fenced time';
+    console.log(`[bench:pair ${i + 1}] discarded: slow regime (${why})`);
+  });
+  const pairs = all.length;
+  if (kept.length === 0) throw new Error(`bench: every one of ${pairs} pairs ran slow`);
+
+  const fields = Object.keys(kept[0]?.base ?? {}) as (keyof PassResult)[];
+  const delta = Object.fromEntries(
+    fields.map((f) => [f, round(median(kept.map((k) => k.candidate[f] - k.base[f])))]),
+  );
+  console.log(
+    `[bench:ab] ${JSON.stringify({
+      capped,
+      gpu,
+      pairs,
+      kept: kept.length,
+      base: medians(kept.map((k) => k.base)),
+      candidate: medians(kept.map((k) => k.candidate)),
+      delta,
+    })}`,
+  );
+  if (kept.length < PASSES) {
+    console.warn(`[bench:ab] only ${kept.length} of ${PASSES} pairs were kept`);
+  }
 });

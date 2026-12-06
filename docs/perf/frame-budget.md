@@ -1,0 +1,87 @@
+# Milestone-2 frame budget
+
+Map ticket: [What frame-time budget do spikes and a mummy need, and which headroom option pays for it?](../../.scratch/m2-map/issues/05-frame-budget.md). It absorbs M1's ticket 20 (frame-time headroom and a trustworthy bench). Machine: MacBook Air 15" M3, fanless, `ANGLE (Apple, ANGLE Metal Renderer: Apple M3)`, Chromium new headless, 1920×1080 at DPR 1. The earlier vines numbers are in [vines-bench.md](vines-bench.md).
+
+## The bench
+
+`tests/e2e/bench.spec.ts` (`gpu` project, `BENCH=1`). Each pass is two fresh boots of seed 42's level 0:
+
+- **`fencedMs`**: the hero stays parked on the start tile (1,1), the sim pauses and the rAF loop stops. Each sample is 3 warm `composer.render()` calls, a `readPixels`, 20 back-to-back renders, then `readPixels` again. The pass reports the median of 9 samples. It reads the GPU work per frame to about ±0.1 ms and ignores frame pacing and the slow regime's vsync quantisation.
+- **The walk**: levels 0 and 1 in real time, as before, giving `meanMs`, `medianMs`, `p95Ms`, `worstMs`, `over33` and peak triangles.
+
+To compare two builds, start the baseline in a worktree on a second port and pass `BENCH_BASE_URL`:
+
+```sh
+git worktree add --detach ../dm-base <baseline-commit>   # then link node_modules
+(cd ../dm-base && DEV_PORT=5198 pnpm exec vite) &
+BENCH=1 BENCH_BASE_URL=http://localhost:5198 DEV_PORT=5199 pnpm exec playwright test --project=gpu
+```
+
+The builds then alternate pass by pass in ABBA order. Each pair gives a candidate − baseline delta. A pair is discarded and redone when either walk ran in the slow regime (p95 above 2 × its median frame), up to `BENCH_PASSES` × 3 pairs. The `[bench:ab]` line gives the medians of both builds and the median delta over the kept pairs. Read `fencedMs` first. Use the walk to check pacing (`p95Ms`, `over33`), and never compare two sequential runs (see the vines diagnosis).
+
+## Headroom options (fenced)
+
+Toggled in one page and interleaved A B … B A, 6–8 reps, medians in ms per frame. Level 0 parks at the start (1,1). Level 4 (`?seed=42&level=4`, with the slice gate lifted in a scratch build) parks at the start and at the two tiles with the most spike stand-ins in view.
+
+| Toggle                                                    | L0 (1,1) | L4 (1,1) | L4 (23,9) | L4 (10,11) |
+| --------------------------------------------------------- | -------: | -------: | --------: | ---------: |
+| as shipped                                                |    10.69 |    10.99 |     11.18 |      10.87 |
+| bloom off                                                 |     7.34 |     7.58 |      7.57 |       7.41 |
+| bloom at half resolution (`setSize(w/2, h/2)`)            |    10.33 |    10.73 |     10.80 |      10.79 |
+| bloom with 3 mips (not 5)                                 |    10.68 |          |           |            |
+| bloom half resolution + 3 mips                            |    10.33 |          |           |            |
+| static shadow map (`autoUpdate = false`)                  |     9.63 |     9.97 |      9.93 |       9.78 |
+| shadows from moving casters only                          |    10.62 |          |           |            |
+| **`renderTarget2` single-sample**                         | **5.94** | **6.14** |  **6.27** |   **6.22** |
+| scene-only MSAA (own 4× target, copy, post single-sample) |     6.76 |          |           |            |
+| scene-only MSAA + bloom off                               |     5.82 |          |           |            |
+| no MSAA at all (reference)                                |     4.10 |          |           |            |
+
+With `renderTarget2` single-sample as the base:
+
+| Toggle                   | L4 (1,1) | L4 (23,9) | L4 (10,11) |
+| ------------------------ | -------: | --------: | ---------: |
+| base                     |     6.20 |      6.29 |       6.22 |
+| bloom off                |     4.99 |      5.22 |       5.18 |
+| bloom at half resolution |     5.50 |      6.04 |       6.02 |
+| static shadow map        |     5.49 |      5.92 |       5.74 |
+
+Reading:
+
+- **Most of the frame was MSAA on the post chain.** `EffectComposer` clones its 4-sample target for its second buffer, so the vignette pass (full screen, no edges to antialias) writes a 4× half-float 1080p buffer every frame, and ANGLE resolves it. Making `renderTarget2` single-sample saves about 4.7 ms (10.7 → 6.0) with identical output. It's one line.
+- **Bloom's "3.3 ms" was mostly MSAA too.** In the single-sample chain bloom costs about 1.0–1.2 ms. Its final additive blend still lands in the 4× scene target, which costs a second resolve. Half resolution saves 0.25–0.7 ms more and softens the bloom. Fewer mips save nothing.
+- **The shadow refresh is about 0.3–1.0 ms, and almost none of it is the static geometry.** With only the hero and blades casting, it saves 0.07 ms. So a static map only pays when nothing moves, and the hero, blades, spikes and the mummy move almost every frame. A static-plus-dynamic split would win nearly nothing.
+- Scene-only MSAA (the scene in its own 4× target, resolved and copied into single-sample post buffers) is slower than just making `renderTarget2` single-sample (6.76 against 5.94): the copy costs more than the blend into the 4× target.
+
+## Milestone-2 load (stand-ins)
+
+Level 4 on seed 42 has 9 flames, 3 blades, 5 floor spikes and 1 mummy. The stand-ins are 5 floor-spike clusters (an `InstancedMesh` of 9 cones per tile, 1.25 m, rising and falling), 5 wall-spike clusters (12 cones per tile, 6 a side, on corridor tiles away from other hazards), and a second `loadCharacter('characters/pip')` walking a 2 m circle near the hero with its `walk` clip. All of them cast shadows. Each is one draw per tile per pass, which is the worst case: the real views will likely instance them all in one draw per kind.
+
+Hiding them changes the fenced frame by −0.37 to +0.35 ms against the as-shipped build and by −0.37 to +0.04 ms with `renderTarget2` single-sample. Those differences are at the noise of these runs (about ±0.25 ms). **Spikes and one mummy cost under about 0.4 ms of GPU time.** Level 4's chamber is the same size as level 0's (`MAP_COLS × MAP_ROWS` is fixed), and its extra flames add about 0.3 ms over level 0 (10.99 against 10.69). The mummy's fidelity mesh is unknown. Budget 0.5 ms for it and re-measure once it exists.
+
+## Real walk: `renderTarget2` single-sample (ABBA)
+
+Baseline `a003590` against the same commit with `composer.renderTarget2.samples = 0`, each in its own worktree and dev server, ABBA, uncapped. Six pairs ran. The machine was still settling from a load spike (load average about 5, falling from about 100), so the slow-regime filter discarded three: pairs 1 and 3 on walk p95, and pair 2 on fenced time (baseline 30.3 ms against a best of 12.65). The fenced-time rule was added after this run, because pair 2 slipped past the p95/median ratio: the whole distribution had shifted. Kept pairs 4–6:
+
+| Pair | Build     | fencedMs | meanMs | medianMs | p95Ms | over33 | frames |
+| ---: | --------- | -------: | -----: | -------: | ----: | -----: | -----: |
+|    4 | baseline  |    13.68 |  12.98 |     13.0 |  18.5 |     11 |   1763 |
+|    4 | candidate |     8.50 |   8.04 |      7.6 |  15.0 |      8 |   2842 |
+|    5 | baseline  |    12.65 |  13.39 |     13.0 |  24.9 |     17 |   1715 |
+|    5 | candidate |     6.66 |   7.55 |      7.4 |  11.7 |      1 |   3022 |
+|    6 | baseline  |    12.99 |  12.75 |     12.5 |  21.2 |      6 |   1791 |
+|    6 | candidate |     6.66 |   7.39 |      7.3 |  11.6 |      0 |   3087 |
+
+Median deltas: fenced −5.99 ms, mean −5.36 ms, p95 −9.6 ms, over33 −6. In absolute terms these run about 2 ms slower than the quiet fenced runs above (12.7–13.7 against 10.7 ms), because the machine was warm. The delta is the reliable number, and it agrees with the fenced toggle (−4.75 ms quiet).
+
+## The first-coin hitch
+
+It is real in the bench. One walk pass in three or four has a single frame of 675–830 ms, logged on level 0 at tile (4,1), the first coin, about 2.3 s after navigation (`performance.now()` 2284). The CPU time inside `composer.render()` on the frames around it is ordinary, so the stall isn't in any of the game's draw calls.
+
+What was ruled out or not reproduced:
+
+- **The coin's own work.** A forced sparkle burst (the first draw of the additive particle pool), timed with fences on a fresh boot, costs nothing extra (12.0–13.0 ms against 12.9–14.8 ms idle). So does inserting the HUD's coin flyer. No program compiles on the hitch frame (`renderer.info.programs` stays at 28).
+- **The first walk after boot.** Five traced walks to the coin on a fresh page and five more after a same-page reload had no frame over 50 ms. Tracing may perturb it.
+- **Time since navigation.** With a 2 s idle before the walk, the stall appeared in none of 6 passes, neither during the idle nor at the coin (load was rising, with scattered 150–380 ms frames elsewhere).
+
+It has **never appeared on a run's first pass**, only on passes that reload into the same page: pass 3 of 3 in the vines baseline, passes 2–3 of 5 in its quiet re-run, and passes 2 and 3 in this session's runs. The working theory is that it's a bench artefact: Chromium tears down the previous page's WebGL context (two 4× half-float 1080p targets and the textures) while the next page is starting. A player who loads the game once wouldn't see it. That isn't proven. It needs a quiet machine and a run that opens a fresh browser per pass. It isn't warmed, because nothing in the game was found to warm.
