@@ -45,7 +45,7 @@ Every recommendation was accepted (human, two grilling rounds). Rules don't chan
 ### State readout
 
 - **Eye glow:** the eyes are the only emissive (`CURSE`). Patrol and return: lit, **1.85**, just under the bloom line of 2 (the lean was a dim 0.8; v2's eyes are ink here). Alert: ramps to **4.3** at 44% of the 350 ms. Chase: held at **5.35**, blooming, above the alert peak, so alert reads as a ramp into chase rather than a spike above it. Search: fades back to patrol over the 1.2 s. All values go in a new `look/mummy.ts`.
-- **"!" and "?" pops:** a DOM overlay positioned through the HUD's injected `project()` (the pickup fly-to-HUD precedent), following the mummy's projected head each frame through v2's 600 ms rise and fade (Cubic-out). Not depth-tested: they **show through walls**, which is the player's warning when a wall hides the mummy. Off-screen pops aren't shown. Whether they need edge indicators is the question of [Does the player see a mummy before it sees them?](08-mummy-readability.md).
+- **"!" and "?" pops:** a DOM overlay positioned through the HUD's injected `project()` (the pickup fly-to-HUD precedent), following the mummy's projected head each frame through v2's 600 ms rise and fade (Cubic-out). Not depth-tested: they **show through walls**, which is the player's warning when a wall hides the mummy. Off-screen pops aren't shown in-world. Instead, an aware (alert / chase / search) off-screen mummy gets an edge marker, the pop's mark plus a chevron pinned to the canvas edge (amended by [Does the player see a mummy before it sees them?](08-mummy-readability.md)).
 
 ### Death and arrival
 
