@@ -6,6 +6,10 @@
  * off until it, then repeats telegraph (500) → on (2000) → off (2000). Only `on` is lethal.
  * Phases are seeded per tile, so neighbouring flames ripple and a seed replays its timing.
  *
+ * Floor spikes run v2's spike cycle on the same clock and seeding: off until the phase,
+ * then telegraph (500) → rise (150) → up (2000) → retract (150) → off (2000). Only `up` is
+ * lethal.
+ *
  * Blades (ADR 0002) turn a full 360° every `bladeSpin` ms and kill on contact
  * (`@core/blade`); v2's `bladeHalfSwing` and `bladeDangerAngle` are not ported.
  *
@@ -19,6 +23,10 @@ export const HAZARD_TIMING = {
   telegraph: 500,
   flameOn: 2000,
   flameOff: 2000,
+  /** Spike pop: the cones rise (and later sink) over this, not yet (no longer) lethal. */
+  spikeRise: 150,
+  spikeUp: 2000,
+  spikeOff: 2000,
   /** One full blade turn, ms (ADR 0002), the same on every level. */
   bladeSpin: 1600,
 } as const;
@@ -75,5 +83,59 @@ export function levelFlames(traps: readonly Trap[], seed: number): Flame[] {
     .map((t) => {
       const tile = { col: t.col, row: t.row };
       return { tile, phase: flamePhase(seed, tile) };
+    });
+}
+
+/** One spike cycle, ms (v2 `HAZARD_CYCLE.spike`). */
+export const SPIKE_CYCLE =
+  HAZARD_TIMING.telegraph +
+  2 * HAZARD_TIMING.spikeRise +
+  HAZARD_TIMING.spikeUp +
+  HAZARD_TIMING.spikeOff;
+
+export type SpikeState = 'off' | 'telegraph' | 'rise' | 'up' | 'retract';
+
+export interface SpikeClock {
+  state: SpikeState;
+  /** Ms in `state` (never negative); before its phase a spike counts as off for `spikeOff + t`. */
+  intoMs: number;
+}
+
+/** A spike's state at hazard-clock time `t`, ms, given its start delay `phase`. */
+export function spikeState(t: number, phase: number): SpikeState {
+  return spikeClock(t, phase).state;
+}
+
+/** `spikeState` plus how long the spike has been in that state: what views animate from. */
+export function spikeClock(t: number, phase: number): SpikeClock {
+  const since = t - phase + TIME_EPSILON;
+  if (since < 0) return { state: 'off', intoMs: HAZARD_TIMING.spikeOff + t };
+  const c = since % SPIKE_CYCLE;
+  const { telegraph, spikeRise, spikeUp } = HAZARD_TIMING;
+  const into = (start: number) => Math.max(0, c - TIME_EPSILON - start);
+  const up = telegraph + spikeRise;
+  const retract = up + spikeUp;
+  const off = retract + spikeRise;
+  if (c < telegraph) return { state: 'telegraph', intoMs: into(0) };
+  if (c < up) return { state: 'rise', intoMs: into(telegraph) };
+  if (c < retract) return { state: 'up', intoMs: into(up) };
+  if (c < off) return { state: 'retract', intoMs: into(retract) };
+  return { state: 'off', intoMs: into(off) };
+}
+
+/** A floor spike: its tile and seeded start delay. */
+export interface Spike {
+  tile: GridTile;
+  /** Start delay, ms of hazard clock. */
+  phase: number;
+}
+
+/** A level's floor spikes, in trap order, each with its seeded phase over `SPIKE_CYCLE`. */
+export function levelSpikes(traps: readonly Trap[], seed: number): Spike[] {
+  return traps
+    .filter((t) => t.type === 'spike')
+    .map((t) => {
+      const tile = { col: t.col, row: t.row };
+      return { tile, phase: flamePhase(seed, tile, SPIKE_CYCLE) };
     });
 }

@@ -3,7 +3,7 @@ import type { Level } from '@core/generator';
 import type { WorldXZ } from '@core/grid';
 import { tileToWorld } from '@core/grid';
 import { levelBlades } from '@core/blade';
-import { flamePhase, levelFlames } from '@core/hazards';
+import { flamePhase, levelFlames, SPIKE_CYCLE } from '@core/hazards';
 import type { RunStart } from '@core/run-seed';
 import { createSession, createSim, TICK_MS } from '@game/sim';
 import { createDirector, createGameState, TRANSITION_TIMING } from '@game/state';
@@ -158,6 +158,22 @@ describe('the director', () => {
     expect(g.sim.flames()).toEqual(levelFlames(traps, 42).map((f) => expect.objectContaining(f)));
     expect(g.sim.blades()).toEqual(levelBlades(traps, 42).map((b) => expect.objectContaining(b)));
     expect(g.sim.blades()).toHaveLength(1);
+  });
+
+  it('loads each level’s floor spikes into the sim, phases over the spike cycle', async () => {
+    const traps: Level['traps'] = [
+      { type: 'flame', col: 2, row: 1 },
+      { type: 'spike', col: 3, row: 1 },
+    ];
+    const g = await playing({ generate: () => ({ ...LEVEL_A, traps }) });
+    expect(g.sim.spikes()).toEqual([
+      expect.objectContaining({
+        kind: 'floorSpike',
+        tile: { col: 3, row: 1 },
+        phase: flamePhase(42, { col: 3, row: 1 }, SPIKE_CYCLE),
+      }),
+    ]);
+    expect(g.sim.flames()).toHaveLength(1);
   });
 
   it('builds the first level behind INK, precompiles once, then irises open on the hero', async () => {

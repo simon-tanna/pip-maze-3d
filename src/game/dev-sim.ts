@@ -12,12 +12,12 @@
  *   `resume()` undoes `pause()`. `settle()` runs updates until a hit-stop is over (e2e
  *   walks start each move with it, so a press never lands inside a key's frozen ticks).
  * - `hazardsOff(bool)`: hazards ignore the hero, live.
- * - `flames()` / `blades()`: each hazard's tile, phase and current state or angle; `on(type, fn)`: the sim's
+ * - `flames()` / `spikes()` / `blades()`: each hazard's tile, phase and current state or angle; `on(type, fn)`: the sim's
  *   events, so e2e can record them tick-exact in the page.
  */
 import type { Dir } from '@core/grid-input';
 import type { FixedLoop } from './loop';
-import type { BladeNow, FlameNow, Sim, SimSnapshot } from './sim';
+import type { BladeNow, FlameNow, Sim, SimSnapshot, SpikeNow } from './sim';
 
 /** The key each direction's `press` sends (one per direction; arrows, as a player would). */
 const DIR_CODES: Readonly<Record<Dir, string>> = {
@@ -38,6 +38,7 @@ export interface DevSim {
   settle(): void;
   hazardsOff(off: boolean): void;
   flames(): readonly FlameNow[];
+  spikes(): readonly SpikeNow[];
   blades(): readonly BladeNow[];
   on: Sim['on'];
 }
@@ -69,6 +70,7 @@ export function createDevSim(
       sim.ignoreHazards = off;
     },
     flames: () => sim.flames(),
+    spikes: () => sim.spikes(),
     blades: () => sim.blades(),
     on: (type, listener) => sim.on(type, listener),
   };
