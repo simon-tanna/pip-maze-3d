@@ -1,9 +1,9 @@
 /**
  * Real-GPU frame-time bench (the `gpu` project; runs only with `BENCH=1`):
  *
- *   BENCH=1 DEV_PORT=5199 pnpm exec playwright test --project=gpu
- *   BENCH=1 BENCH_CAPPED=1 DEV_PORT=5199 pnpm exec playwright test --project=gpu
- *   BENCH=1 BENCH_BASE_URL=http://localhost:5198 DEV_PORT=5199 pnpm exec playwright test --project=gpu
+ *   BENCH=1 DEV_PORT=5199 pnpm exec playwright test --project=gpu bench
+ *   BENCH=1 BENCH_CAPPED=1 DEV_PORT=5199 pnpm exec playwright test --project=gpu bench
+ *   BENCH=1 BENCH_BASE_URL=http://localhost:5198 DEV_PORT=5199 pnpm exec playwright test --project=gpu bench
  *
  * A pass is two fresh boots of seed 42's level 0:
  *

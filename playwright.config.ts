@@ -38,9 +38,11 @@ export default defineConfig({
       },
     },
     {
-      // `BENCH=1 pnpm exec playwright test --project=gpu`: the frame-time bench, alone.
+      // `BENCH=1 pnpm exec playwright test --project=gpu bench`: the frame-time bench, alone.
+      // `pnpm exec playwright test --project=gpu post-identity`: the post chain's pixel
+      // identity on the real GPU (M2 ticket 01).
       name: 'gpu',
-      testMatch: 'bench.spec.ts',
+      testMatch: ['bench.spec.ts', 'post-identity.spec.ts'],
       fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],
