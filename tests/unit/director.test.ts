@@ -45,7 +45,9 @@ function setup({
   reduced = false,
   precompile = () => Promise.resolve(),
   generate = (index: number) => (index === 0 ? LEVEL_A : LEVEL_B),
+  lastLevel,
 }: {
+  lastLevel?: number;
   run?: RunStart;
   reduced?: boolean;
   precompile?: () => Promise<void>;
@@ -84,6 +86,7 @@ function setup({
     drawSeed: () => seeds++,
     reducedMotion: () => reduced,
     generate,
+    ...(lastLevel === undefined ? {} : { lastLevel }),
     onRun: (r) => runs.push(r),
     onError: (e) => errors.push(e),
   });
@@ -248,8 +251,21 @@ describe('the director', () => {
     ]);
   });
 
-  it('opening the last level’s chest ends the slice: keys reset, coins kept, input cleared', async () => {
+  it('by default the end card follows level 4: levels 0–4 play, then ended', async () => {
     const g = await playing();
+    for (let index = 1; index <= 4; index++) {
+      g.walk(index === 1 ? 'east' : 'west', 2);
+      g.until('playing');
+      expect(g.director.levelIndex).toBe(index);
+    }
+    g.walk('west', 2);
+    g.until('ended');
+    expect(g.director.levelIndex).toBe(4);
+    expect(g.builds.map((b) => b.index)).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it('opening the last level’s chest (lastLevel 1, as dev ?last=1) ends the slice: keys reset, coins kept, input cleared', async () => {
+    const g = await playing({ lastLevel: 1 });
     g.walk('east', 2);
     g.until('playing');
     g.walk('west', 2);
@@ -270,7 +286,7 @@ describe('the director', () => {
 
   it('a pinned restart rebuilds the pinned level with the same seed, twice', async () => {
     const pinned1 = { ...PINNED, level: 1 };
-    const g = await playing({ run: pinned1 });
+    const g = await playing({ run: pinned1, lastLevel: 1 });
     expect(g.builds[0]).toMatchObject({ index: 1, seed: 42 });
     for (let i = 0; i < 2; i++) {
       g.walk('west', 2);
@@ -285,7 +301,7 @@ describe('the director', () => {
   });
 
   it('an unpinned restart starts at level 0 with a fresh base seed and reports the run', async () => {
-    const g = await playing({ run: UNPINNED });
+    const g = await playing({ run: UNPINNED, lastLevel: 1 });
     g.walk('east', 2);
     g.until('playing');
     const level1Seed = g.builds[1]?.seed;

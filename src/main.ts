@@ -5,7 +5,7 @@ import { loadCharacter, loadGltf } from '@assets/models';
 import { planChamber } from '@core/chamber-plan';
 import { planProps } from '@core/decor';
 import { mazeBounds } from '@core/grid';
-import { resolveRun } from '@core/run-seed';
+import { resolveLastLevel, resolveRun } from '@core/run-seed';
 import type { RunStart } from '@core/run-seed';
 import { bindKeyboard, bindRestart } from '@game/keyboard';
 import { createFixedLoop } from '@game/loop';
@@ -155,6 +155,13 @@ async function boot(shell: Shell): Promise<void> {
   const run = resolveRun(new URLSearchParams(location.search), drawSeed);
   for (const warning of run.warnings) console.warn(`[run] ${warning}`);
   logRun(run);
+  // Dev-only `?last=N`: end the run after level N (stripped from production).
+  let lastLevel: number | undefined;
+  if (import.meta.env.DEV) {
+    const last = resolveLastLevel(new URLSearchParams(location.search));
+    for (const warning of last.warnings) console.warn(`[run] ${warning}`);
+    lastLevel = last.lastLevel;
+  }
   const [kit, bladeKit, flameKit, pip, gold, props, vinesKit] = await Promise.all([
     loadGltf(CHAMBER_KIT),
     loadGltf(BLADE_MODEL),
@@ -306,6 +313,7 @@ async function boot(shell: Shell): Promise<void> {
     run,
     drawSeed,
     reducedMotion: () => reducedMotion.matches,
+    ...(lastLevel === undefined ? {} : { lastLevel }),
     onRun: logRun,
     onError: shell.showError,
   });

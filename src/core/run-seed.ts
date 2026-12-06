@@ -8,8 +8,8 @@
  */
 import { levelSeed } from './generator';
 
-/** Levels the slice plays (`LEVEL_CONFIGS[0..1]`). */
-export const SLICE_LEVELS = 2;
+/** Levels the slice plays (`LEVEL_CONFIGS[0..4]`). */
+export const SLICE_LEVELS = 5;
 
 export interface RunStart {
   /** The run's base seed. */
@@ -40,6 +40,27 @@ function parseLevel(raw: string): number | null {
   if (!/^\d+$/.test(raw)) return null;
   const n = Number(raw);
   return n < SLICE_LEVELS ? n : null;
+}
+
+/**
+ * Dev-only `?last=N` (0 to `SLICE_LEVELS - 1`): the level whose chest shows the end card,
+ * so a journey can end early (M1's 0 → 1 end-card specs run with `?last=1`). Absent or
+ * invalid leaves `lastLevel` undefined (the director's default, the last slice level);
+ * invalid also warns. `main.ts` calls it only under `import.meta.env.DEV`.
+ */
+export function resolveLastLevel(params: Params): {
+  lastLevel: number | undefined;
+  warnings: string[];
+} {
+  const raw = params.get('last');
+  if (raw === null) return { lastLevel: undefined, warnings: [] };
+  const n = parseLevel(raw);
+  if (n !== null) return { lastLevel: n, warnings: [] };
+  const range = `0–${SLICE_LEVELS - 1}`;
+  return {
+    lastLevel: undefined,
+    warnings: [`last=${JSON.stringify(raw)} must be ${range}; lastLevel override ignored`],
+  };
 }
 
 export function resolveRun(params: Params, drawSeed: () => number): RunStart {
