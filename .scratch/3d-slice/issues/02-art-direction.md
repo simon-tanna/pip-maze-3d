@@ -17,7 +17,7 @@ Which visual style does the 3D game commit to? Options include flat-shaded low-p
 - **Authoring palette, not output palette.** Every material input (base colour, texels, emissive, light colours) comes from `P` / `LIGHT`. Lit, tone-mapped pixels may leave the palette.
 - **One source shared by both runtimes.** `src/render/palette.json` (`"STONE": "#8f6a4c"` plus a `LIGHT` block) is canonical. `src/render/palette.ts` imports it and exposes frozen `P` / `LIGHT`, `color(name)` → `THREE.Color` (sRGB → linear via ColorManagement), and `css(name)` for the DOM HUD. `blender/scripts/lib/palette.py` reads the same JSON and returns linear RGB for Principled BSDF inputs. No hex anywhere else, in TS or Python.
 - **Ramps become surface variation, not shading.** v2 painted lighting into its ramps (top/side/shadow). In 3D the lights do that, so ramps supply block-to-block tone, mortar and wear.
-- **v2's readability rules are binding:** hero > hazards > pickups > decor > floor; fire ramp only for hazards and telegraphs; gold only for pickups; curse teal only for mummies; steel only for blades and spikes; floor the darkest, lowest-contrast surface.
+- **v2's readability rules are binding:** hero > hazards > pickups > decor > floor; fire ramp only for hazards and telegraphs; gold only for pickups; curse teal only for mummies (amended by M2 ticket 09: also the hero's hit flash when a mummy kills them); steel only for blades and spikes; floor the darkest, lowest-contrast surface.
 - **One fire exception:** a flame carried by the hero (if the hero ticket gives the hero a torch prop) may use `FIRE_HOT` / `FIRE_CORE` only, never the `EMBER` reds, kept small and always attached to the hero.
 - Scene background `INK`, no fog.
 
