@@ -59,7 +59,7 @@ describe('blades kill by contact', () => {
     g.until(1500);
     g.stepTo('east');
     const [died] = g.deaths();
-    expect(died?.e).toMatchObject({ tile: BLADE, hazard: 'blade' });
+    expect(died?.e).toMatchObject({ tile: BLADE, cause: { kind: 'blade' } });
     // Cut mid-step: drawn between (3,1) and the blade's tile centre, inside the contact zone.
     const bladeX = tileToWorld(BLADE.col, BLADE.row).x;
     expect(died?.x).toBeGreaterThan(bladeX - 0.45);
@@ -113,14 +113,14 @@ describe('blades kill by contact', () => {
     expect(g.deaths()).toHaveLength(1);
     g.until(2800);
     expect(g.deaths()).toHaveLength(2);
-    expect(g.deaths()[1]?.e).toMatchObject({ tile: START, hazard: 'blade' });
+    expect(g.deaths()[1]?.e).toMatchObject({ tile: START, cause: { kind: 'blade' } });
   });
 
   it('flames report their kills as flame', () => {
     const g = setup([], [{ tile: { col: 2, row: 1 }, phase: 0 }]);
     g.until(600);
     g.stepTo('east');
-    expect(g.deaths()[0]?.e).toMatchObject({ hazard: 'flame' });
+    expect(g.deaths()[0]?.e).toMatchObject({ cause: { kind: 'flame' } });
   });
 });
 

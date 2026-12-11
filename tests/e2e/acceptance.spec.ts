@@ -66,7 +66,7 @@ async function record(page: Page) {
     for (const type of ['died', 'respawned', 'keyLost', 'key', 'chestOpened'] as const) {
       sim.on(type, (e) => log.push({ type, simMs: at(), detail: e.tile }));
     }
-    sim.on('died', (e) => log.push({ type: `died:${e.hazard}`, simMs: at() }));
+    sim.on('died', (e) => log.push({ type: `died:${e.cause.kind}`, simMs: at() }));
     machine.onChange((to) => log.push({ type: `machine:${to}`, simMs: at() }));
   });
 }
