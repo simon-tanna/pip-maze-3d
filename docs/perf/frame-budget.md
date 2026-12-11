@@ -104,3 +104,16 @@ M2 ticket 01. In three r187, `EffectComposer` starts with `readBuffer = renderTa
 | candidate |    12.05 |  12.15 |     12.0 |  16.7 |      4 |   1885 |
 
 Median deltas over the kept pairs: **fenced −1.82 ms**, mean −2.01 ms, p95 −2.9 ms, over33 −11. All six pairs agree in sign on fenced time (−0.4 to −3.0 ms). The fix is much smaller than the 4.7–6.0 ms the map ticket expected, because the scene and bloom's composite still go through the 4× target and its resolve; only the vignette's write and resolve are gone. Re-measure on a quiet machine before relying on the absolute numbers.
+
+## Flame-pool slots: 4 → 6
+
+M2 ticket 02, from map ticket [Do levels 2–4's flames make the pool slots pop?](../../.scratch/m2-map/issues/11-flame-pool-load.md). `look.lights.poolSlots` is 6, so the rig has 9 lights (key, hemisphere, torch, 6 pools); the allocator is unchanged. Every slot is a point light evaluated on every lit fragment, even at intensity 0, so the cost is per slot and doesn't depend on how many flames fire.
+
+ABBA on real Metal (Apple M3), uncapped, 5 kept pairs each, against the same build at 4 slots (map ticket 11's prototype branch, before ticket 01's post-buffer fix):
+
+| Candidate | Δ fenced | Δ walk mean |
+| --------- | -------: | ----------: |
+| 6 slots   | +0.24 ms |     +0.2 ms |
+| 8 slots   | +0.51 ms |    +0.73 ms |
+
+About **0.12 ms a slot**, scaling evenly. The light bench (`poolsAtPeak`) places the 6 slots two tiles west, east, north and south of the hero and two tiles out on the north-west and south-east diagonals.

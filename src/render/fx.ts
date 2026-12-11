@@ -14,6 +14,9 @@
  * - Bursts on the sim's events (`listen`), counts from v2's `createWorldFx` callers: dust
  *   ×3 on landing and ×6 on respawn, a puff ×10 at `gone` where the hero collapsed, and
  *   `GOLD_LIGHT` sparkles: key ×16, coin ×8, chest ×28, key fade-in ×10.
+ * - A floor spike's telegraph (`floorSpikeDust`, M2 ticket 13): `look.spike.dustCount`
+ *   motes of `SAND` / `STONE_LIGHT` dust kicked off the plate's rim. The normal pool holds
+ *   several spikes' dust at once.
  * - `shake(t)`: the death's positional camera shake, none under reduced motion.
  */
 import {
@@ -40,7 +43,7 @@ import { color } from './palette';
 export type FxKind = 'dust' | 'puff' | 'sparkle';
 
 /** Particles per pool: well above the largest overlap of bursts in play. */
-export const FX_CAPACITY = { normal: 64, additive: 96 } as const;
+export const FX_CAPACITY = { normal: 160, additive: 96 } as const;
 
 /** Salt for the FX RNG, so it never repeats the generator's or the coin phases' stream. */
 const FX_SALT = 0xf0_0d_f1_e5;
@@ -85,6 +88,8 @@ export interface Fx {
   listen(sim: Sim): void;
   /** A key fading in (reveal, or back after `keyLost`) at `atMs`: sparkles. */
   keyAppeared(at: WorldXZ, atMs: number): void;
+  /** A floor spike on the tile centred at `at` starts its telegraph at `atMs`: dust. */
+  floorSpikeDust(at: WorldXZ, atMs: number): void;
   /** Draw every pool at simulation time `timeMs`. */
   update(timeMs: number): void;
   /** The live particles drawn on the last update. */
@@ -321,6 +326,44 @@ export function createFx(opts: FxOptions): Fx {
     },
     keyAppeared(at, atMs) {
       burst('sparkle', look.fx.sparkleKeyAppear, at.x, look.pickups.floatHeight, at.z, atMs);
+    },
+    floorSpikeDust(at, atMs) {
+      const f = look.fx;
+      const s = look.spike;
+      const half = s.plateSize / 2;
+      for (let n = 0; n < Math.round(s.dustCount); n++) {
+        // A point on the frame round the plate's rim, kicked outward and up.
+        const side = Math.floor(rng() * 4);
+        const along = range(-half, half);
+        const inset = range(0, s.frameWidth);
+        const nx = side === 0 ? -1 : side === 1 ? 1 : 0;
+        const nz = side === 2 ? -1 : side === 3 ? 1 : 0;
+        const x = nx !== 0 ? nx * (half - inset) : along;
+        const z = nz !== 0 ? nz * (half - inset) : along;
+        const el = (range(f.dustElevationMin, f.dustElevationMax) * Math.PI) / 180;
+        const speed = range(f.dustSpeedMin, f.dustSpeedMax);
+        const swirl = range(-0.5, 0.5); // off the normal, along the edge
+        const tint = dustColours[rng() < f.dustSandShare ? 0 : 1] ?? gold;
+        normal.slots[normal.take()] = {
+          kind: 'dust',
+          startMs: atMs,
+          lifeMs: s.dustLifeMs,
+          x: at.x + x,
+          y: f.dustY,
+          z: at.z + z,
+          vx: speed * Math.cos(el) * (nx + (nx === 0 ? swirl : 0)),
+          vy: speed * Math.sin(el),
+          vz: speed * Math.cos(el) * (nz + (nz === 0 ? swirl : 0)),
+          gravity: 0,
+          size: s.dustSize,
+          from: f.dustScaleFrom,
+          to: f.dustScaleTo,
+          alpha: f.dustAlpha,
+          r: tint.r,
+          g: tint.g,
+          b: tint.b,
+        };
+      }
     },
     update(timeMs) {
       drawnAtMs = timeMs;

@@ -1,6 +1,6 @@
 /**
  * The flame-pool allocator (spec Render → Flame, map ticket 03): the rig's fixed pool
- * slots (`look.lights.poolSlots`, confirmed at 4 by ticket 02's bench) go to firing flames
+ * slots (`look.lights.poolSlots`, raised to 6 by M2 ticket 02) go to firing flames
  * first, then telegraphing ones, then the nearest to the hero, so a slot is usually in
  * place before its flame telegraphs.
  *
