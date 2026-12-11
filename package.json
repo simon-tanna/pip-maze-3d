@@ -19,6 +19,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "sim:thinning": "THINNING=1 vitest run tests/unit/mummy-thinning.test.ts --silent=false",
     "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test",
     "assets:export": "./blender/blender.sh --background --python-exit-code 1 --python blender/scripts/export_all.py",
     "assets:placeholders": "./blender/blender.sh --background --factory-startup --python-exit-code 1 --python blender/scripts/build_placeholders.py",

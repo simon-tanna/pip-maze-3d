@@ -17,6 +17,7 @@
  */
 import shape from './blade-shape.json';
 import type { GridTile, Trap } from './generator';
+import type { WorldXZ } from './grid';
 import { flamePhase, HAZARD_TIMING } from './hazards';
 
 export type Pt = readonly [number, number];
@@ -45,8 +46,17 @@ export interface BodyCapsule {
   height: number;
 }
 
-/** The one body capsule every character uses (hero now, mummies later). */
+/** The one body capsule every character uses (the hero and mummies). */
 export const BODY_CAPSULE: BodyCapsule = { radius: 0.4, height: 1.5 };
+
+/**
+ * Body contact (ADR 0005): two upright capsules on the floor overlap when their XZ centres
+ * are under two radii apart (0.8 m). On 2 m tiles that happens only for bodies sharing a
+ * tile or swapping one, never between neighbouring tiles.
+ */
+export function bodiesTouch(a: WorldXZ, b: WorldXZ, capsule: BodyCapsule = BODY_CAPSULE): boolean {
+  return Math.hypot(a.x - b.x, a.z - b.z) < 2 * capsule.radius;
+}
 
 const quad = ([a, c, b]: Quad, n: number): Pt[] =>
   Array.from({ length: n + 1 }, (_, i) => {

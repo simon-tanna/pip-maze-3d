@@ -21,9 +21,18 @@
  *   tick, after the flames and before a landing, the blade outline is tested against the
  *   body capsule at the hero's `stepPosition` (mid-step included), with the same gates.
  * - Tick order (fixed): 1. `levelMs` and the death timers; 2. hazard states and go-lives;
- *   3. mummies (ticket 10); 4. contacts (blades, then mummies); 5. the hero's landing and
- *   input, skipped while dying. Steps 1–4 run every tick; the first hero kill in a tick
- *   wins and sets its `DeathCause` (`died.cause`, `heroDeathCause()`).
+ *   3. mummies; 4. contacts (blades vs the hero, blades vs each mummy, each mummy vs the
+ *   hero); 5. the hero's landing and input, skipped while dying. Steps 1–4 run every tick;
+ *   the first hero kill in a tick wins and sets its `DeathCause` (`died.cause`,
+ *   `heroDeathCause()`). Mummy deaths that tick still happen.
+ * - Mummies (`@core/mummy-ai`, ADRs 0004–0005): one controller per `MummyTrap`, built on
+ *   `load` and ticked on the hazard clock in trap order, so hit-stop and `leaving` freeze
+ *   them. A mummy dies (for the rest of the level) on landing on a live whole-tile hazard,
+ *   when one goes live on its logical tile, or on blade contact mid-step (no grace). A
+ *   surviving landing re-checks the hero against flames only (v2's `checkHazards`). The
+ *   hero dies when its centre and a live mummy's, both mid-step, are under two capsule
+ *   radii apart (`bodiesTouch`), with the hero's usual gates. `ignoreHazards` stops those
+ *   kills too; `mummiesOff` takes the level's mummies out of the sim entirely.
  * - Death (`DEATH_TIMING`): at t = 0 the step is cut, the hero takes the start tile facing
  *   south and drops its most recent key; at `gone` it respawns with `graceMs` of grace;
  *   at `unlock` input moves it again (held or buffered keys fire). Coins are untouched.
@@ -41,11 +50,16 @@ import type { TileMap } from '@core/generator';
 import { startTile } from '@core/level';
 import { flameClock, spikeClock } from '@core/hazards';
 import type { Flame, FlameState, Spike, SpikeState } from '@core/hazards';
-import { bladeAngle, bladeTouches } from '@core/blade';
+import { bladeAngle, bladeTouches, bodiesTouch } from '@core/blade';
 import type { Blade } from '@core/blade';
 import { createPickups } from '@core/pickups';
 import type { PickupLayout } from '@core/pickups';
 import { STEP_MS, stepPosition } from '@core/step';
+import { SPAWN_SAFE_RADIUS, tilesWithin } from '@core/generator';
+import type { MummyTrap } from '@core/generator';
+import { createGridPathfinder } from '@core/grid-path';
+import { createMummy } from '@core/mummy-ai';
+import type { Mummy, MummyState } from '@core/mummy-ai';
 import type { GameState, MachineState } from './state';
 
 /** Fixed update ticks per simulated second (matches `createFixedLoop`'s default step). */
@@ -172,6 +186,29 @@ export interface SimEvents {
   died: At & { cause: DeathCause };
   /** The hero respawned on the start tile (`tile`); grace begins. */
   respawned: At;
+  /** Mummy `index` (trap order) entered `state` at level time `atMs`. */
+  mummyState: { index: number; state: MummyState; atMs: number };
+  /** Mummy `index` died at `position` (where it was drawn, for the crumble). */
+  mummyDied: {
+    index: number;
+    atMs: number;
+    position: WorldXZ;
+    cause: Exclude<DeathCause['kind'], 'mummy'>;
+  };
+}
+
+/** A mummy as of the last tick (for views, the dev overlay and e2e). */
+export interface MummyNow {
+  /** Trap order; stable after deaths. */
+  index: number;
+  state: MummyState;
+  /** The step in progress (`from` → `to`), or `from` = `to` = its tile between steps. */
+  from: GridPos;
+  to: GridPos;
+  /** 0–1 along the step (1 between steps). */
+  progress: number;
+  facing: Dir;
+  alive: boolean;
 }
 
 /** A flame and its state on the hazard clock now. */
@@ -193,12 +230,13 @@ export interface BladeNow extends Blade {
   angle: number;
 }
 
-/** What `load` swaps in: the map, its pickups, flames, floor and wall spikes, blades (default none). */
+/** What `load` swaps in: the map, its pickups, flames, floor and wall spikes, blades, mummies (default none). */
 export type SimLevel = {
   map: TileMap;
   flames?: readonly Flame[];
   spikes?: readonly Spike[];
   blades?: readonly Blade[];
+  mummies?: readonly MummyTrap[];
 } & PickupLayout;
 
 export interface Sim {
@@ -206,8 +244,10 @@ export interface Sim {
   update(): void;
   /** The grid input the keyboard (and dev `sim.press`) drives. */
   readonly input: GridInput;
-  /** Dev/e2e switch: hazards ignore the hero (read by ticket 07's hazard checks). */
+  /** Dev/e2e switch: hazards ignore the hero (ticket 07's hazard checks); mummies can't kill it either. */
   ignoreHazards: boolean;
+  /** Dev/e2e switch: the level's mummies leave the sim (no ticks, deaths or kills; `mummies()` is empty). Live. */
+  mummiesOff: boolean;
   snapshot(): SimSnapshot;
   /** Simulation time at `alpha` of the way to the next tick, ms (what render draws); alpha is ignored in a hit-stop. */
   timeAt(alpha: number): number;
@@ -248,6 +288,10 @@ export interface Sim {
   spikes(): readonly SpikeNow[];
   /** The level's blades and their current angles (for views and the dev overlay). */
   blades(): readonly BladeNow[];
+  /** The level's mummies in trap order, dead ones included (`alive: false`); none while `mummiesOff`. */
+  mummies(): readonly MummyNow[];
+  /** Mummy `index`'s world position at `alpha` (mid-step included; where it died once dead). */
+  mummyPosition(index: number, alpha: number): WorldXZ;
   /** Drop the most recent key (death, ticket 07). False when none is held. */
   dropKey(): boolean;
   /** Whether key `index` stands in the level (for the pickup view). */
@@ -283,6 +327,8 @@ export interface SimOptions {
   spikes?: readonly Spike[];
   /** The level's blades (default: none). */
   blades?: readonly Blade[];
+  /** The level's mummy traps (default: none). */
+  mummies?: readonly MummyTrap[];
   /** Updates a key pickup skips (default `HIT_STOP.keyTicks`; main caps it under reduced motion). */
   hitStopTicks?: () => number;
 }
@@ -304,6 +350,7 @@ export function createSim({
   flames: initialFlames = [],
   spikes: initialSpikes = [],
   blades: initialBlades = [],
+  mummies: initialMummies = [],
   hitStopTicks = () => HIT_STOP.keyTicks,
 }: SimOptions): Sim {
   let ticks = 0;
@@ -368,6 +415,8 @@ export function createSim({
     hazardLive: [],
     died: [],
     respawned: [],
+    mummyState: [],
+    mummyDied: [],
   };
   const emit = <K extends keyof SimEvents>(type: K, event: SimEvents[K]) => {
     for (const l of listeners[type]) l(event);
@@ -399,9 +448,53 @@ export function createSim({
     self.dropKey();
   };
 
+  /** The level's mummies in trap order (dead ones stay, so indices are stable). */
+  let mummies: Mummy[] = [];
+  /** Live mummies with their trap-order index (none while `mummiesOff`). */
+  const liveMummies = (): [number, Mummy][] => {
+    if (self.mummiesOff) return [];
+    const live: [number, Mummy][] = [];
+    mummies.forEach((m, i) => {
+      if (!m.dead) live.push([i, m]);
+    });
+    return live;
+  };
+  const killMummy = (index: number, m: Mummy, cause: SimEvents['mummyDied']['cause']) => {
+    const t = levelMs();
+    m.kill();
+    emit('mummyDied', { index, atMs: t, position: m.position(t), cause });
+  };
+  /** A surviving mummy landing re-checks the hero against flames only (v2's `checkHazards`). */
+  const landingRecheck = () => {
+    if (killable() && lethalAt(tile)?.type === 'flame') kill({ kind: 'flame' });
+  };
+  const setMummies = (traps: readonly MummyTrap[]) => {
+    if (traps.length === 0) {
+      mummies = [];
+      return;
+    }
+    const pathfinder = createGridPathfinder(current);
+    const safeZone = tilesWithin(current, startTile(current), SPAWN_SAFE_RADIUS);
+    mummies = traps.map((trap, index) =>
+      createMummy(trap, {
+        map: current,
+        pathfinder,
+        safeZone,
+        hero: () => (death ? null : { ...tile }),
+        isLiveForMummy: (col, row) => lethalAt({ col, row }) !== undefined,
+        onLand(m) {
+          const h = lethalAt({ col: m.col, row: m.row });
+          if (h) killMummy(index, m, h.type);
+          else landingRecheck();
+        },
+        onState: (state, atMs) => emit('mummyState', { index, state, atMs }),
+      }),
+    );
+  };
+
   /**
    * Step 2: advance every whole-tile hazard to the current hazard clock. A go-live re-checks
-   * its occupant: the hero (gated), and (ticket 10) every mummy on its tile.
+   * its occupants: the hero (gated), and every live mummy whose logical tile it is.
    */
   const updateTileHazards = () => {
     const t = levelMs();
@@ -411,14 +504,22 @@ export function createSim({
       if (!lethal(h) || was === h.state || was === undefined) continue;
       emit('hazardLive', { tile: { ...h.tile }, world: at(h.tile), type: h.type });
       if (killable() && h.tile.col === tile.col && h.tile.row === tile.row) kill({ kind: h.type });
+      for (const [i, m] of liveMummies()) {
+        if (m.col === h.tile.col && m.row === h.tile.row) killMummy(i, m, h.type);
+      }
     }
   };
 
-  /** Contact: does any blade's outline touch the hero's capsule where it is this tick? */
-  const bladeHit = () => {
+  /** Step 3: tick each live mummy in trap order (its landing death and re-check run inside). */
+  const updateMummies = () => {
+    const t = levelMs();
+    for (const [, m] of liveMummies()) m.tick(t);
+  };
+
+  /** Contact: does any blade's outline touch a body capsule centred at `pos` this tick? */
+  const bladeHit = ({ x, z }: WorldXZ) => {
     if (blades.length === 0) return false;
     const t = levelMs();
-    const { x, z } = self.heroPosition(0);
     return blades.some((b) => {
       const c = at(b.tile);
       return bladeTouches(bladeAngle(t, b.phase), z - c.z, x - c.x);
@@ -444,11 +545,20 @@ export function createSim({
   };
 
   /**
-   * Step 4: the contact pass at this tick's positions. Blades against the hero (gated);
-   * ticket 10 adds blades against each mummy, then each mummy against the hero.
+   * Step 4: the contact pass at this tick's positions. Blades against the hero (gated), blades
+   * against each mummy (no grace), then each mummy against the hero (gated; ADR 0005).
    */
   const contactPass = () => {
-    if (killable() && bladeHit()) kill({ kind: 'blade' });
+    if (killable() && bladeHit(self.heroPosition(0))) kill({ kind: 'blade' });
+    const t = levelMs();
+    for (const [i, m] of liveMummies()) {
+      if (bladeHit(m.position(t))) killMummy(i, m, 'blade');
+    }
+    for (const [, m] of liveMummies()) {
+      if (!killable()) break;
+      const from = m.position(t);
+      if (bodiesTouch(self.heroPosition(0), from)) kill({ kind: 'mummy', from });
+    }
   };
 
   /** Step 5: the hero's landing (hazards, then pickups), then input. Skipped while dying. */
@@ -518,6 +628,7 @@ export function createSim({
   const self: Sim = {
     input,
     ignoreHazards: false,
+    mummiesOff: false,
     update() {
       if (frozen > 0) {
         frozen--;
@@ -530,7 +641,7 @@ export function createSim({
       ticks++; // 1. levelMs advances with the tick count,
       updateDeath(); //   and the hero's death timers run.
       updateTileHazards(); // 2. Hazard states and this tick's go-lives.
-      // 3. (ticket 10) Tick each live mummy in trap order.
+      updateMummies(); // 3. Each live mummy, in trap order.
       contactPass(); // 4. Contacts at this tick's positions.
       updateHero(); // 5. The hero's landing, then input.
     },
@@ -590,6 +701,7 @@ export function createSim({
       levelEndMs = null;
       setTileHazards(level.flames ?? [], level.spikes ?? []);
       blades = level.blades ?? [];
+      setMummies(level.mummies ?? []);
       resetTileHazards();
       death = null;
       diedAtMs = null;
@@ -628,6 +740,27 @@ export function createSim({
       const t = levelMs();
       return blades.map((b) => ({ ...b, angle: bladeAngle(t, b.phase) }));
     },
+    mummies: () => {
+      if (self.mummiesOff) return [];
+      const t = levelMs();
+      return mummies.map((m, index) => {
+        const s = m.step;
+        return {
+          index,
+          state: m.state,
+          from: s ? { ...s.from } : { col: m.col, row: m.row },
+          to: s ? { ...s.to } : { col: m.col, row: m.row },
+          progress: s ? Math.min(Math.max((t - s.startMs) / s.durationMs, 0), 1) : 1,
+          facing: m.facing,
+          alive: !m.dead,
+        };
+      });
+    },
+    mummyPosition(index, alpha) {
+      const m = mummies[index];
+      if (!m) throw new RangeError(`no mummy ${index}`);
+      return m.position(self.levelAt(alpha));
+    },
     dropKey() {
       const losses = pickups.loseKey();
       for (const loss of losses) {
@@ -640,6 +773,7 @@ export function createSim({
     keyVisible: (index) => pickups.keyVisible(index),
     coinVisible: (index) => pickups.coinVisible(index),
   };
+  setMummies(initialMummies);
   resetTileHazards();
   return self;
 }

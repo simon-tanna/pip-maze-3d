@@ -11,14 +11,16 @@
  *   directly (bypassing the frame clamp), then one render (none with `render: false`).
  *   `resume()` undoes `pause()`. `settle()` runs updates until a hit-stop is over (e2e
  *   walks start each move with it, so a press never lands inside a key's frozen ticks).
- * - `hazardsOff(bool)`: hazards ignore the hero, live.
+ * - `hazardsOff(bool)`: hazards ignore the hero, live (mummies can't kill it either).
+ * - `mummiesOff(bool)`: the level's mummies leave the sim, live (and across levels).
+ * - `mummies()`: each mummy's index, state, step (from/to, progress), facing and alive.
  * - `heroDeathCause()`: what made this level's latest kill (null before one).
  * - `flames()` / `spikes()` / `blades()`: each hazard's tile, phase and current state or angle; `on(type, fn)`: the sim's
  *   events, so e2e can record them tick-exact in the page.
  */
 import type { Dir } from '@core/grid-input';
 import type { FixedLoop } from './loop';
-import type { BladeNow, DeathCause, FlameNow, Sim, SimSnapshot, SpikeNow } from './sim';
+import type { BladeNow, DeathCause, FlameNow, MummyNow, Sim, SimSnapshot, SpikeNow } from './sim';
 
 /** The key each direction's `press` sends (one per direction; arrows, as a player would). */
 const DIR_CODES: Readonly<Record<Dir, string>> = {
@@ -38,10 +40,12 @@ export interface DevSim {
   /** Run single (unrendered) updates until any hit-stop is over. */
   settle(): void;
   hazardsOff(off: boolean): void;
+  mummiesOff(off: boolean): void;
   heroDeathCause(): DeathCause | null;
   flames(): readonly FlameNow[];
   spikes(): readonly SpikeNow[];
   blades(): readonly BladeNow[];
+  mummies(): readonly MummyNow[];
   on: Sim['on'];
 }
 
@@ -71,10 +75,14 @@ export function createDevSim(
     hazardsOff(off) {
       sim.ignoreHazards = off;
     },
+    mummiesOff(off) {
+      sim.mummiesOff = off;
+    },
     heroDeathCause: () => sim.heroDeathCause(),
     flames: () => sim.flames(),
     spikes: () => sim.spikes(),
     blades: () => sim.blades(),
+    mummies: () => sim.mummies(),
     on: (type, listener) => sim.on(type, listener),
   };
 }
