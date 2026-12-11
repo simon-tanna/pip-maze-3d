@@ -271,3 +271,56 @@ describe('fx: a floor spike’s telegraph dust (M2 ticket 13)', () => {
     expect(FX_CAPACITY.normal).toBeGreaterThanOrEqual(4 * look.spike.dustCount + 6);
   });
 });
+
+describe('fx: a wall spike’s telegraph dust (M2 ticket 14)', () => {
+  /** Dust from a wall spike at `at` on `axis`, born at 1000, then drawn at `t`. */
+  const wallDust = (axis: 'ns' | 'ew', t: number) => {
+    const fx = createFx({ reducedMotion: () => false });
+    fx.build(3);
+    fx.wallSpikeDust({ x: 11, z: 9 }, axis, 1000);
+    fx.update(1000);
+    const born = fx.particles();
+    fx.update(t);
+    return { born, later: fx.particles(), fx };
+  };
+
+  it('drops dustCount motes from both slots, above the cones, near the walls', () => {
+    const s = look.spike;
+    const { born } = wallDust('ns', 1000);
+    expect(born).toHaveLength(s.dustCount);
+    const north = born.filter((p) => p.z < 9);
+    const south = born.filter((p) => p.z > 9);
+    expect(north.length).toBeGreaterThan(0);
+    expect(south.length).toBeGreaterThan(0);
+    for (const p of born) {
+      expect(p.kind).toBe('dust');
+      expect(p.size).toBeCloseTo(s.dustSize * look.fx.dustScaleFrom, 6);
+      expect(p.y).toBeGreaterThan(s.wallHigh); // from the slot's top
+      expect(Math.abs(p.z - 9)).toBeGreaterThan(0.8); // at the wall faces (1 m out)
+      expect(Math.abs(p.z - 9)).toBeLessThan(1);
+      expect(Math.abs(p.x - 11)).toBeLessThan(0.5); // across the slot
+    }
+    // 'ew': the same off the west and east walls.
+    for (const p of wallDust('ew', 1000).born) {
+      expect(Math.abs(p.x - 11)).toBeGreaterThan(0.8);
+      expect(Math.abs(p.z - 9)).toBeLessThan(0.5);
+    }
+  });
+
+  it('falls, drifting into the corridor, and is gone after dustLifeMs', () => {
+    const s = look.spike;
+    const { born, later, fx } = wallDust('ns', 1400);
+    expect(later).toHaveLength(born.length);
+    later.forEach((p, i) => {
+      const b = born[i];
+      expect(p.y).toBeLessThan(b?.y ?? -Infinity);
+      expect(Math.abs(p.z - 9)).toBeLessThan(Math.abs((b?.z ?? 0) - 9));
+    });
+    fx.update(1000 + s.dustLifeMs);
+    expect(fx.particles()).toHaveLength(0);
+  });
+
+  it('holds four floor and four wall spikes’ dust at once beside the hero’s', () => {
+    expect(FX_CAPACITY.normal).toBeGreaterThanOrEqual(8 * look.spike.dustCount + 6);
+  });
+});

@@ -11,7 +11,7 @@
  * the other way round: off must read cold and safe beside an up tile.
  */
 import type { Page } from '@playwright/test';
-import { expect, LEVEL_2, routeMoves, test } from './fixtures/game';
+import { chestLeg, expect, LEVEL_2, LEVEL_3, routeMoves, test } from './fixtures/game';
 import type { DevGameWindow, Move } from './fixtures/game';
 
 const TELEGRAPH_MS = 500;
@@ -129,3 +129,66 @@ test('floor spike cycle captures', async ({ game }) => {
   expect((await at(page, NEAR)).state).toBe('up');
   expect((await at(page, FAR)).state).toBe('off');
 });
+
+/**
+ * M2 ticket 14's captures of the wall spike in both corridor directions:
+ * `docs/art/m2/14-wall-*.png`. North–south: level 2's (35,6) (walls west and east, axis
+ * 'ew'), shot from (35,7) just south of it on the chest leg. East–west: level 3's (4,5)
+ * (walls north and south, axis 'ns', the near set behind the wall nearest the camera),
+ * shot from (3,5) just west of it on the key leg.
+ */
+const WALL_SHOTS: [string, number][] = [
+  ['1-off', -1200],
+  ['2-telegraph-peek', 130],
+  ['3-telegraph-hot', 450],
+  ['4-rise-pop', TELEGRAPH_MS + 60],
+  ['5-up', TELEGRAPH_MS + RISE_MS + 1000],
+  ['6-retract', TELEGRAPH_MS + RISE_MS + UP_MS + 100],
+];
+
+const WALL_CORRIDORS = [
+  {
+    name: 'ns-corridor',
+    route: LEVEL_2,
+    spike: { col: 35, row: 6 },
+    axis: 'ew',
+    beside: { col: 35, row: 7 },
+    moves: [...routeMoves(LEVEL_2, 'key'), ...chestLeg(LEVEL_2).moves.slice(0, 19)],
+  },
+  {
+    name: 'ew-corridor',
+    route: LEVEL_3,
+    spike: { col: 4, row: 5 },
+    axis: 'ns',
+    beside: { col: 3, row: 5 },
+    moves: LEVEL_3.legs[0]?.moves.slice(0, 4) ?? [],
+  },
+] as const;
+
+for (const c of WALL_CORRIDORS) {
+  test(`wall spike captures: ${c.name}`, async ({ game }) => {
+    const { page } = game;
+    await game.boot(c.route);
+    await page.addStyleTag({
+      content: '.lil-gui, [data-dev-readout] { display: none !important; }',
+    });
+    await game.hazardsOff(true);
+    const beside = await game.walk(c.moves, { frames: 'last' });
+    expect(beside.tile).toEqual(c.beside);
+    const spike = (await spikes(page)).find(
+      (x) => x.tile.col === c.spike.col && x.tile.row === c.spike.row,
+    ) as { kind?: string; axis?: string; phase: number } | undefined;
+    expect(spike).toMatchObject({ kind: 'wallSpike', axis: c.axis });
+    const phase = spike?.phase ?? 0;
+    const lead = -(WALL_SHOTS[0]?.[1] ?? 0) + 100;
+    const cycles = Math.max(0, Math.ceil((beside.levelMs + lead - phase) / SPIKE_CYCLE));
+    const start = phase + cycles * SPIKE_CYCLE;
+    for (const [shot, ms] of WALL_SHOTS) {
+      const now = (await game.snapshot()).levelMs;
+      await game.advance(start + ms - now);
+      await page
+        .locator('#game canvas')
+        .screenshot({ path: `docs/art/m2/14-wall-${c.name}-${shot}.png` });
+    }
+  });
+}

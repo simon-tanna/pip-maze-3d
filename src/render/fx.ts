@@ -17,6 +17,8 @@
  * - A floor spike's telegraph (`floorSpikeDust`, M2 ticket 13): `look.spike.dustCount`
  *   motes of `SAND` / `STONE_LIGHT` dust kicked off the plate's rim. The normal pool holds
  *   several spikes' dust at once.
+ * - A wall spike's telegraph (`wallSpikeDust`, M2 ticket 14): as many motes, falling from
+ *   just above each slot's cones and drifting into the corridor (`look.fx.wallDust*`).
  * - `shake(t)`: the death's positional camera shake, none under reduced motion.
  */
 import {
@@ -32,7 +34,8 @@ import {
 } from 'three';
 import type { Blending } from 'three';
 import { mulberry32 } from '@core/generator';
-import type { Rng } from '@core/generator';
+import type { Rng, WallSpikeAxis } from '@core/generator';
+import { TILE_SIZE } from '@core/grid';
 import type { WorldXZ } from '@core/grid';
 import { DEATH_TIMING } from '@game/sim';
 import type { Sim } from '@game/sim';
@@ -44,6 +47,10 @@ export type FxKind = 'dust' | 'puff' | 'sparkle';
 
 /** Particles per pool: well above the largest overlap of bursts in play. */
 export const FX_CAPACITY = { normal: 160, additive: 96 } as const;
+
+/** Wall spike dust starts this far above the top cone's top, and this far in from the face, m. */
+const WALL_DUST_ABOVE = 0.1;
+const WALL_DUST_INSET = 0.06;
 
 /** Salt for the FX RNG, so it never repeats the generator's or the coin phases' stream. */
 const FX_SALT = 0xf0_0d_f1_e5;
@@ -90,6 +97,8 @@ export interface Fx {
   keyAppeared(at: WorldXZ, atMs: number): void;
   /** A floor spike on the tile centred at `at` starts its telegraph at `atMs`: dust. */
   floorSpikeDust(at: WorldXZ, atMs: number): void;
+  /** A wall spike on the tile centred at `at`, walls along `axis`, starts its telegraph: dust. */
+  wallSpikeDust(at: WorldXZ, axis: WallSpikeAxis, atMs: number): void;
   /** Draw every pool at simulation time `timeMs`. */
   update(timeMs: number): void;
   /** The live particles drawn on the last update. */
@@ -213,6 +222,35 @@ export function createFx(opts: FxOptions): Fx {
   const scratch: FxParticle = { kind: 'dust', x: 0, y: 0, z: 0, size: 0, alpha: 0 };
 
   const range = (min: number, max: number) => min + (max - min) * rng();
+
+  /** One spike dust mote (`look.spike`'s size and life, a dust tint) from (x, y, z) at `atMs`. */
+  const spikeMote = (
+    atMs: number,
+    x: number,
+    y: number,
+    z: number,
+    v: { vx: number; vy: number; vz: number; gravity: number },
+  ) => {
+    const f = look.fx;
+    const s = look.spike;
+    const tint = dustColours[rng() < f.dustSandShare ? 0 : 1] ?? gold;
+    normal.slots[normal.take()] = {
+      kind: 'dust',
+      startMs: atMs,
+      lifeMs: s.dustLifeMs,
+      x,
+      y,
+      z,
+      ...v,
+      size: s.dustSize,
+      from: f.dustScaleFrom,
+      to: f.dustScaleTo,
+      alpha: f.dustAlpha,
+      r: tint.r,
+      g: tint.g,
+      b: tint.b,
+    };
+  };
 
   /** `count` particles of `kind` from (x, y, z), born at `atMs`. */
   const burst = (kind: FxKind, count: number, x: number, y: number, z: number, atMs: number) => {
@@ -343,26 +381,31 @@ export function createFx(opts: FxOptions): Fx {
         const el = (range(f.dustElevationMin, f.dustElevationMax) * Math.PI) / 180;
         const speed = range(f.dustSpeedMin, f.dustSpeedMax);
         const swirl = range(-0.5, 0.5); // off the normal, along the edge
-        const tint = dustColours[rng() < f.dustSandShare ? 0 : 1] ?? gold;
-        normal.slots[normal.take()] = {
-          kind: 'dust',
-          startMs: atMs,
-          lifeMs: s.dustLifeMs,
-          x: at.x + x,
-          y: f.dustY,
-          z: at.z + z,
+        spikeMote(atMs, at.x + x, f.dustY, at.z + z, {
           vx: speed * Math.cos(el) * (nx + (nx === 0 ? swirl : 0)),
           vy: speed * Math.sin(el),
           vz: speed * Math.cos(el) * (nz + (nz === 0 ? swirl : 0)),
           gravity: 0,
-          size: s.dustSize,
-          from: f.dustScaleFrom,
-          to: f.dustScaleTo,
-          alpha: f.dustAlpha,
-          r: tint.r,
-          g: tint.g,
-          b: tint.b,
-        };
+        });
+      }
+    },
+    wallSpikeDust(at, axis, atMs) {
+      const f = look.fx;
+      const s = look.spike;
+      const y = s.wallHigh + s.wallConeRadius + WALL_DUST_ABOVE;
+      const out = TILE_SIZE / 2 - WALL_DUST_INSET;
+      for (let n = 0; n < Math.round(s.dustCount); n++) {
+        // Alternate slots; d is the unit vector from the tile centre to this one's wall.
+        const side = n % 2 === 0 ? -1 : 1;
+        const [dx, dz] = axis === 'ns' ? [0, side] : [side, 0];
+        const along = range(-f.wallDustSpread, f.wallDustSpread);
+        const drift = range(f.wallDustDriftMin, f.wallDustDriftMax);
+        spikeMote(atMs, at.x + dx * out + dz * along, y, at.z + dz * out + dx * along, {
+          vx: -dx * drift,
+          vy: range(-0.1, 0.1),
+          vz: -dz * drift,
+          gravity: f.wallDustGravity,
+        });
       }
     },
     update(timeMs) {
