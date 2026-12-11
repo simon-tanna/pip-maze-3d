@@ -240,3 +240,34 @@ describe('fx: shape tunables live in look.fx', () => {
     });
   });
 });
+
+describe('fx: a floor spike’s telegraph dust (M2 ticket 13)', () => {
+  it('raises dustCount motes of dustSize from the plate’s rim, gone after dustLifeMs', () => {
+    const fx = createFx({ reducedMotion: () => false });
+    fx.build(3);
+    const s = look.spike;
+    expect([s.dustCount, s.dustSize, s.dustLifeMs]).toEqual([19, 0.25, 1010]);
+    const at = { x: 11, z: 9 };
+    fx.floorSpikeDust(at, 1000);
+    fx.update(1000);
+    const born = fx.particles();
+    expect(born).toHaveLength(19);
+    const half = s.plateSize / 2;
+    for (const p of born) {
+      expect(p.kind).toBe('dust');
+      expect(p.size).toBeCloseTo(s.dustSize * look.fx.dustScaleFrom, 6);
+      // On the rim: inside the plate's square, within the frame's width of its edge.
+      const edge = Math.max(Math.abs(p.x - at.x), Math.abs(p.z - at.z));
+      expect(edge).toBeLessThanOrEqual(half + 1e-6);
+      expect(edge).toBeGreaterThan(half - s.frameWidth - 1e-6);
+    }
+    fx.update(1000 + s.dustLifeMs - 1);
+    expect(fx.particles()).toHaveLength(19);
+    fx.update(1000 + s.dustLifeMs);
+    expect(fx.particles()).toHaveLength(0);
+  });
+
+  it('holds four spikes’ dust at once beside the hero’s', () => {
+    expect(FX_CAPACITY.normal).toBeGreaterThanOrEqual(4 * look.spike.dustCount + 6);
+  });
+});

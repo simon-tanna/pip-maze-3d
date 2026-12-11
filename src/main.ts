@@ -15,6 +15,7 @@ import type { GameState } from '@game/state';
 import { BLADE_MODEL } from '@render/blade-kit';
 import { createBladesView } from '@render/blades';
 import { createSpikesView } from '@render/spikes';
+import { SPIKE_MODEL } from '@render/spike-kit';
 import { createCameraRig } from '@render/camera-rig';
 import { createChamberView } from '@render/chamber';
 import { CHAMBER_KIT } from '@render/chamber-kit';
@@ -163,10 +164,11 @@ async function boot(shell: Shell): Promise<void> {
     for (const warning of last.warnings) console.warn(`[run] ${warning}`);
     lastLevel = last.lastLevel;
   }
-  const [kit, bladeKit, flameKit, pip, gold, props, vinesKit] = await Promise.all([
+  const [kit, bladeKit, flameKit, spikeKit, pip, gold, props, vinesKit] = await Promise.all([
     loadGltf(CHAMBER_KIT),
     loadGltf(BLADE_MODEL),
     loadGltf(FLAME_MODEL),
+    loadGltf(SPIKE_MODEL),
     loadCharacter(HERO_MODEL),
     loadGltf(PICKUPS_MODEL),
     loadGltf(DECOR_MODEL),
@@ -195,14 +197,18 @@ async function boot(shell: Shell): Promise<void> {
   scene.add(flames.group);
   const blades = createBladesView(bladeKit, scene.environment);
   scene.add(blades.group);
-  const spikes = createSpikesView({ truth: import.meta.env.DEV });
-  scene.add(spikes.group);
   const hero = createHeroView(pip, { reducedMotion: () => reducedMotion.matches });
   scene.add(hero.object);
   // Dust, puffs and sparkles on the sim's events, and the death shake.
   const fx = createFx({ reducedMotion: () => reducedMotion.matches });
   scene.add(fx.group);
   fx.listen(sim);
+  const spikes = createSpikesView(spikeKit, {
+    truth: import.meta.env.DEV,
+    dust: (at, atMs) => fx.floorSpikeDust(at, atMs),
+    reducedMotion: () => reducedMotion.matches,
+  });
+  scene.add(spikes.group);
   const cameraRig = createCameraRig(camera);
 
   const hud = createHud({
@@ -279,7 +285,7 @@ async function boot(shell: Shell): Promise<void> {
     pickups.update(sim, timeMs);
     flames.update(sim.flames(), { timeMs, levelMs: sim.levelAt(alpha), hero: h.position }); // before the rig: the bench wins
     blades.update(sim.blades());
-    spikes.update(sim.spikes());
+    spikes.update(sim.spikes(), { timeMs });
     fx.update(timeMs);
     for (const f of devFrame) f();
     hud.update(timeMs);
