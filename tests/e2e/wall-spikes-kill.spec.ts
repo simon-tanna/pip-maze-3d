@@ -95,7 +95,7 @@ test('stepping into an up wall spike on level 2: back on the start tile with the
   await game.boot(LEVEL_2);
   await record(page);
 
-  // The level's wall spikes are drawn: two boxes each.
+  // The level’s wall spikes are drawn: two slot frames each.
   const all = await page.evaluate(() => (window as unknown as Win).__game.sim.spikes());
   const wallCount = all.filter((s) => s.kind === 'wallSpike').length;
   expect(wallCount).toBeGreaterThan(0);

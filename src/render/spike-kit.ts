@@ -66,10 +66,7 @@ export interface WallFrameRect {
   top: number;
 }
 
-type WallSizes = Pick<
-  typeof SPIKE_KIT_SIZES,
-  'wallLow' | 'wallHigh' | 'wallConeRadius' | 'wallStagger'
->;
+type WallSizes = Record<'wallLow' | 'wallHigh' | 'wallConeRadius' | 'wallStagger', number>;
 
 /**
  * A slot frame's rectangle for wall cones sized `s`: the slot plate (`'inner'`) clears the

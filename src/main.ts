@@ -206,6 +206,7 @@ async function boot(shell: Shell): Promise<void> {
   const spikes = createSpikesView(spikeKit, {
     truth: import.meta.env.DEV,
     dust: (at, atMs) => fx.floorSpikeDust(at, atMs),
+    wallDust: (at, axis, atMs) => fx.wallSpikeDust(at, axis, atMs),
     reducedMotion: () => reducedMotion.matches,
   });
   scene.add(spikes.group);
