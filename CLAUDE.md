@@ -23,6 +23,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `pnpm check`: typecheck + lint + format:check + unit tests. Run before calling work done.
 - `pnpm test` / `pnpm test:watch`: Vitest over `tests/unit/**/*.test.ts`
 - `pnpm test:e2e`: Playwright over `tests/e2e/`. Starts `pnpm dev` itself; the smoke test waits for `body[data-ready="true"]`.
+- `pnpm sim:thinning`: the headless mummy self-thinning report (100 level-4 seeds, 60 s each, the hero walking the fair route with hazards off for it; `tests/unit/support/mummy-thinning.ts`). `pnpm test` smoke-runs it on 3 seeds.
 - `pnpm format`: Prettier write
 - `pnpm assets:build`: runs every procedural bpy builder (`blender/scripts/build_*.py`, discovered by name) so a palette change rebuilds every GLB. A new builder registers by being named `build_<name>.py` and doing its work under `if __name__ == "__main__":` from a fresh scene.
 - `pnpm assets:placeholders`: bpy builds the greybox placeholder chamber kit → `public/models/placeholders/chamber.glb` (a debugging fallback; the game loads the sandstone kit, `public/models/kit/chamber.glb`, from `build_chamber_kit.py`, which bakes its atlas in Cycles in about 45 s)
