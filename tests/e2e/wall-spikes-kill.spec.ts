@@ -62,7 +62,7 @@ async function record(page: Page) {
     w.__e2e = log;
     const sim = w.__game.sim;
     sim.on('died', (e) =>
-      log.push({ type: 'died', simMs: sim.snapshot().simMs, hazard: e.hazard, tile: e.tile }),
+      log.push({ type: 'died', simMs: sim.snapshot().simMs, hazard: e.cause.kind, tile: e.tile }),
     );
     sim.on('hazardLive', (e) =>
       log.push({ type: 'hazardLive', simMs: sim.snapshot().simMs, hazard: e.type, tile: e.tile }),

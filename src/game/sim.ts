@@ -20,6 +20,10 @@
  * - Blades (`@core/blade`, ADR 0002) turn on the hazard clock and kill on contact: every
  *   tick, after the flames and before a landing, the blade outline is tested against the
  *   body capsule at the hero's `stepPosition` (mid-step included), with the same gates.
+ * - Tick order (fixed): 1. `levelMs` and the death timers; 2. hazard states and go-lives;
+ *   3. mummies (ticket 10); 4. contacts (blades, then mummies); 5. the hero's landing and
+ *   input, skipped while dying. Steps 1–4 run every tick; the first hero kill in a tick
+ *   wins and sets its `DeathCause` (`died.cause`, `heroDeathCause()`).
  * - Death (`DEATH_TIMING`): at t = 0 the step is cut, the hero takes the start tile facing
  *   south and drops its most recent key; at `gone` it respawns with `graceMs` of grace;
  *   at `unlock` input moves it again (held or buffered keys fire). Coins are untouched.
@@ -85,6 +89,15 @@ const TILE_HAZARD_KINDS: Readonly<Record<TileHazardType, TileHazardKind>> = {
   floorSpike: { clock: spikeClock, lethal: 'up' },
   wallSpike: { clock: spikeClock, lethal: 'up' },
 };
+
+/**
+ * What killed the hero (spec: Kill order and death cause). Only a mummy kill sets `from`:
+ * the killing mummy's mid-step position on the kill tick.
+ */
+export interface DeathCause {
+  kind: TileHazardType | 'blade' | 'mummy';
+  from?: WorldXZ;
+}
 
 /** One whole-tile hazard in the level, and its state as of the last tick. */
 interface TileHazard {
@@ -156,7 +169,7 @@ export interface SimEvents {
   /** A whole-tile hazard on `tile` turned lethal (a flame went `on`, a spike `up`). */
   hazardLive: At & { type: TileHazardType };
   /** The hero was killed on `tile` (where it stood, or where its step was cut). */
-  died: At & { hazard: TileHazardType | 'blade' };
+  died: At & { cause: DeathCause };
   /** The hero respawned on the start tile (`tile`); grace begins. */
   respawned: At;
 }
@@ -217,6 +230,8 @@ export interface Sim {
    * sequence, the respawn pop and the grace flicker from it and `DEATH_TIMING`.
    */
   heroDiedAt(): number | null;
+  /** What made this level's latest kill (null before one). */
+  heroDeathCause(): DeathCause | null;
   on<K extends keyof SimEvents>(type: K, listener: (event: SimEvents[K]) => void): void;
   /**
    * Swap in the next level (state machine `building`): the hero goes to its start tile,
@@ -337,6 +352,7 @@ export function createSim({
   let blades: readonly Blade[] = initialBlades;
   let death: Death | null = null;
   let diedAtMs: number | null = null;
+  let deathCause: DeathCause | null = null;
   /** Grace lasts until this sim time (ms). */
   let graceUntilMs = -Infinity;
   const listeners: { [K in keyof SimEvents]: ((e: SimEvents[K]) => void)[] } = {
@@ -367,7 +383,8 @@ export function createSim({
   const lethalAt = (t: GridPos) =>
     tileHazards.find((h) => h.tile.col === t.col && h.tile.row === t.row && lethal(h));
 
-  const kill = (hazard: SimEvents['died']['hazard']) => {
+  /** Kill the hero. Callers check `killable()` first, so the first kill in a tick wins. */
+  const kill = (cause: DeathCause) => {
     const spot = self.heroPosition(0);
     const diedFacing = facing;
     const where = { tile: { ...tile }, world: at(tile) };
@@ -377,11 +394,15 @@ export function createSim({
     facing = 'south';
     death = { atMs: now(), spot, facing: diedFacing, respawned: false };
     diedAtMs = death.atMs;
-    emit('died', { ...where, hazard });
+    deathCause = cause;
+    emit('died', { ...where, cause });
     self.dropKey();
   };
 
-  /** Advance every whole-tile hazard to the current hazard clock; a go-live re-checks its occupant. */
+  /**
+   * Step 2: advance every whole-tile hazard to the current hazard clock. A go-live re-checks
+   * its occupant: the hero (gated), and (ticket 10) every mummy on its tile.
+   */
   const updateTileHazards = () => {
     const t = levelMs();
     for (const h of tileHazards) {
@@ -389,7 +410,7 @@ export function createSim({
       h.state = TILE_HAZARD_KINDS[h.type].clock(t, h.phase).state;
       if (!lethal(h) || was === h.state || was === undefined) continue;
       emit('hazardLive', { tile: { ...h.tile }, world: at(h.tile), type: h.type });
-      if (killable() && h.tile.col === tile.col && h.tile.row === tile.row) kill(h.type);
+      if (killable() && h.tile.col === tile.col && h.tile.row === tile.row) kill({ kind: h.type });
     }
   };
 
@@ -410,25 +431,46 @@ export function createSim({
     for (const h of tileHazards) h.state = TILE_HAZARD_KINDS[h.type].clock(t, h.phase).state;
   };
 
-  /** The death timers: respawn at `gone`, unlock at `unlock`. True while still locked. */
+  /** Step 1 (with the tick count): the death timers, respawn at `gone`, unlock at `unlock`. */
   const updateDeath = () => {
-    if (!death) return false;
+    if (!death) return;
     const since = now() - death.atMs + TIME_EPSILON;
     if (!death.respawned && since >= DEATH_TIMING.gone) {
       death.respawned = true;
       graceUntilMs = death.atMs + DEATH_TIMING.gone + DEATH_TIMING.graceMs;
       emit('respawned', { tile: { ...tile }, world: at(tile) });
     }
-    if (since < DEATH_TIMING.unlock) return true;
-    death = null;
-    return false;
+    if (since >= DEATH_TIMING.unlock) death = null;
+  };
+
+  /**
+   * Step 4: the contact pass at this tick's positions. Blades against the hero (gated);
+   * ticket 10 adds blades against each mummy, then each mummy against the hero.
+   */
+  const contactPass = () => {
+    if (killable() && bladeHit()) kill({ kind: 'blade' });
+  };
+
+  /** Step 5: the hero's landing (hazards, then pickups), then input. Skipped while dying. */
+  const updateHero = () => {
+    if (death) return;
+    if (step && now() + TIME_EPSILON >= step.startMs + STEP_MS) {
+      const endMs = step.startMs + STEP_MS;
+      step = null;
+      land();
+      chainStartMs = endMs;
+      input.update();
+      chainStartMs = null;
+    } else if (!step) {
+      input.update(); // held keys after an unlock
+    }
   };
 
   const land = () => {
     emit('landed', { tile: { ...tile }, world: at(tile) });
     const hazard = killable() ? lethalAt(tile) : undefined;
     if (hazard) {
-      kill(hazard.type);
+      kill({ kind: hazard.type });
       return;
     }
     for (const hit of pickups.land(tile)) {
@@ -482,27 +524,15 @@ export function createSim({
         skippedTicks++;
         return;
       }
-      ticks++;
-      if (updateDeath()) {
-        updateTileHazards();
-        return;
-      }
-      updateTileHazards();
-      if (death) return; // a go-live killed the hero this tick
-      if (killable() && bladeHit()) {
-        kill('blade');
-        return;
-      }
-      if (step && now() + TIME_EPSILON >= step.startMs + STEP_MS) {
-        const endMs = step.startMs + STEP_MS;
-        step = null;
-        land();
-        chainStartMs = endMs;
-        input.update();
-        chainStartMs = null;
-      } else if (!step) {
-        input.update(); // held keys after an unlock
-      }
+      // The fixed tick order (spec: Kill order). Steps 1–4 run whatever the hero's state;
+      // only the hero's own kill checks are gated (`killable`), so the first hero kill in a
+      // tick wins and a kill always lands before the step it cuts.
+      ticks++; // 1. levelMs advances with the tick count,
+      updateDeath(); //   and the hero's death timers run.
+      updateTileHazards(); // 2. Hazard states and this tick's go-lives.
+      // 3. (ticket 10) Tick each live mummy in trap order.
+      contactPass(); // 4. Contacts at this tick's positions.
+      updateHero(); // 5. The hero's landing, then input.
     },
     snapshot() {
       return {
@@ -545,6 +575,7 @@ export function createSim({
       return death !== null && !death.respawned;
     },
     heroDiedAt: () => diedAtMs,
+    heroDeathCause: () => deathCause,
     on(type, listener) {
       listeners[type].push(listener);
     },
@@ -562,6 +593,7 @@ export function createSim({
       resetTileHazards();
       death = null;
       diedAtMs = null;
+      deathCause = null;
       graceUntilMs = -Infinity;
       frozen = 0;
       input.clear();

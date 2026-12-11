@@ -38,7 +38,7 @@ async function record(page: Page) {
     sim.on('keyRevealed', (e) => log.push(`revealed${e.index}@${at(e.tile)}`));
     sim.on('keyLost', (e) => log.push(`lost${e.index}@${at(e.tile)}`));
     sim.on('keyHidden', (e) => log.push(`hidden${e.index}@${at(e.tile)}`));
-    sim.on('died', (e) => log.push(`died:${e.hazard}`));
+    sim.on('died', (e) => log.push(`died:${e.cause.kind}`));
     sim.on('chestOpened', () => log.push('chestOpened'));
   });
 }

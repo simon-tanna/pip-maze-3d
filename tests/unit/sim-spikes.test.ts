@@ -62,12 +62,12 @@ function setup({ spikes = [] as Spike[], flames = [] as Flame[] } = {}) {
 }
 
 describe.each(KINDS)('%s kills (whole tile, only while up)', (kind) => {
-  it('landing on an up spike kills, with died.hazard = its kind', () => {
+  it('landing on an up spike kills, with died.cause = { kind }', () => {
     const g = setup({ spikes: [spike(kind, NEXT, 0)] });
     g.until(1000);
     g.stepTo('east');
     expect(g.of('died').map((d) => d.e)).toEqual([
-      expect.objectContaining({ tile: NEXT, hazard: kind }),
+      expect.objectContaining({ tile: NEXT, cause: { kind } }),
     ]);
     expect(g.sim.snapshot()).toMatchObject({ tile: START, dying: true });
   });
@@ -95,7 +95,7 @@ describe.each(KINDS)('%s kills (whole tile, only while up)', (kind) => {
       expect.objectContaining({ tile: NEXT, type: kind }),
     ]);
     expect(g.of('died').map((d) => d.e)).toEqual([
-      expect.objectContaining({ tile: NEXT, hazard: kind }),
+      expect.objectContaining({ tile: NEXT, cause: { kind } }),
     ]);
   });
 
@@ -154,7 +154,7 @@ describe.each(KINDS)('%s kills (whole tile, only while up)', (kind) => {
     g.until(3000); // respawned, grace over, the spike off, the flame on
     g.stepTo('east');
     g.stepTo('east'); // onto the flame
-    expect(g.of('died').map((d) => (d.e as SimEvents['died']).hazard)).toEqual([kind, 'flame']);
+    expect(g.of('died').map((d) => (d.e as SimEvents['died']).cause.kind)).toEqual([kind, 'flame']);
   });
 });
 
