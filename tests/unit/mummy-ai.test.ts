@@ -320,11 +320,25 @@ describe('lifecycle', () => {
   it('stops for good when killed: no landing, no state change, no step', () => {
     const h = harness(RING, trap(6, 1, [6, 10]));
     h.runTo(700);
-    h.mummy.kill();
+    h.mummy.kill(700);
     h.runTo(5000);
     expect(h.mummy.dead).toBe(true);
     expect(h.landings).toEqual([]);
     expect(h.steps).toEqual([[600, 7, 1]]);
+  });
+
+  it('stays where it died when killed mid-step', () => {
+    // The first patrol step (6,1) → (7,1) runs 600–1000 ms; kill it 50 ms in.
+    const h = harness(RING, trap(6, 1, [6, 10]));
+    h.runTo(650);
+    const deathSpot = h.mummy.position(650);
+    expect(deathSpot.x).toBeGreaterThan(h.mummy.position(600).x); // mid-step, off the tile centre
+    h.mummy.kill(650);
+    expect(h.mummy.position(650)).toEqual(deathSpot);
+    expect(h.mummy.position(750)).toEqual(deathSpot);
+    expect(h.mummy.position(1200)).toEqual(deathSpot);
+    h.runTo(2000);
+    expect(h.mummy.position(2000)).toEqual(deathSpot);
   });
 
   it('can be killed from onLand, before its period fires', () => {
@@ -339,7 +353,7 @@ describe('lifecycle', () => {
       safeZone: new Set(),
       onLand: (self, at) => {
         killedAt = at;
-        self.kill();
+        self.kill(at);
       },
     });
     for (let k = 1; k <= 300; k++) m.tick((ms = k * TICK_MS));
@@ -384,8 +398,8 @@ describe('parity with v2 (tests/fixtures/mummy-baseline.json)', () => {
             hero,
             isLiveForMummy: live,
             safeZone,
-            onLand: (m) => {
-              if (live(m.col, m.row)) m.kill();
+            onLand: (m, at) => {
+              if (live(m.col, m.row)) m.kill(at);
             },
           }),
         );

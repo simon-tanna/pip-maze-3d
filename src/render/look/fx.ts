@@ -67,6 +67,13 @@ export const fx = section(
     wallDustDriftMin: 0.05,
     wallDustDriftMax: 0.25,
     wallDustGravity: 3,
+    /** It starts this far above the top cone's top and this far in from the face, m, and its
+     * launch rises or sinks at up to ± this, m/s. */
+    wallDustAbove: 0.1,
+    wallDustInset: 0.06,
+    wallDustRise: 0.1,
+    /** A floor spike's rim dust swirls along its edge at up to ± this share of its speed. */
+    floorDustSwirl: 0.5,
     /** Death camera shake (v2 `shake(120, 0.003)`; the chest's is 0.004 → 0.12 m). */
     deathShakeAmplitude: 0.09,
     deathShakeMs: 120,
@@ -118,6 +125,10 @@ export const fx = section(
     wallDustDriftMin: [0, 1, 0.01],
     wallDustDriftMax: [0, 1, 0.01],
     wallDustGravity: [0, 10, 0.1],
+    wallDustAbove: [0, 0.5, 0.01],
+    wallDustInset: [0, 0.5, 0.01],
+    wallDustRise: [0, 1, 0.01],
+    floorDustSwirl: [0, 2, 0.05],
     deathShakeAmplitude: [0, 0.5, 0.005],
     deathShakeMs: [0, 500, 5],
     deathShakeCyclesX: [0, 8, 0.5],

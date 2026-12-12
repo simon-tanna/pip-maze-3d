@@ -151,6 +151,8 @@ describe('mummy deaths', () => {
     const [d] = g.of('mummyDied');
     expect(d?.e).toMatchObject({ index: 0, cause: 'floorSpike', atMs: expect.closeTo(800, 6) });
     expect(d?.e.position.x).toBeCloseTo(22, 6); // halfway from (10,1) to (11,1)
+    // It crumbles where it died: the drawn position never slides on to (11,1).
+    expect(g.sim.mummyPosition(0, 0)).toEqual(d?.e.position);
   });
 
   it('a dead mummy stops: no more states or steps, and its position stays put', () => {
@@ -422,6 +424,50 @@ describe('hero–mummy contact (ADR 0005)', () => {
     off.runTo(10_000);
     expect(off.of('died')).toEqual([]);
     expect(off.of('mummyState')).toEqual([]);
+  });
+});
+
+describe('mummiesOff mid-level', () => {
+  /** Level ms (rounded) at which each patrol step starts, from tick-by-tick read-outs. */
+  const stepStarts = (g: ReturnType<typeof setup>, untilMs: number) => {
+    const starts: number[] = [];
+    let last = '';
+    while (g.sim.snapshot().levelMs + TICK_MS / 2 <= untilMs) {
+      g.tick();
+      const m = g.sim.mummies()[0];
+      const key = m ? `${m.to.col},${m.to.row}` : '';
+      if (m && m.progress < 1 && key !== last) starts.push(Math.round(g.sim.snapshot().levelMs));
+      if (m) last = m.progress < 1 ? key : '';
+    }
+    return starts;
+  };
+
+  it('re-enabled, the mummies restart patrol on the current level clock (no catch-up)', () => {
+    const g = setup({ mummies: [mummy(10, [10, 13])] });
+    g.sim.mummiesOff = true;
+    g.runTo(5000);
+    g.sim.mummiesOff = false;
+    // From home, the patrol period's first boundary is a full 600 ms later; then a 400 ms
+    // step and a 200 ms pause, every 600 ms, with the bounce at (13,1) taking 7400's.
+    expect(stepStarts(g, 8100)).toEqual([5600, 6200, 6800, 8000]);
+    expect(g.sim.mummies()[0]).toMatchObject({ state: 'patrol', alive: true });
+  });
+
+  it('a mummy that died before the switch stays dead', () => {
+    const g = setup({
+      mummies: [mummy(10, [10, 13])],
+      flames: [{ tile: { col: 11, row: 1 }, phase: 0 }],
+    });
+    g.runTo(1000);
+    const [d] = g.of('mummyDied');
+    expect(d).toBeDefined();
+    g.sim.mummiesOff = true;
+    g.runTo(3000);
+    g.sim.mummiesOff = false;
+    g.runTo(5000);
+    expect(g.sim.mummies()[0]?.alive).toBe(false);
+    expect(g.sim.mummyPosition(0, 0)).toEqual(d?.e.position);
+    expect(g.of('mummyDied')).toHaveLength(1);
   });
 });
 

@@ -74,10 +74,14 @@ export const mummy = section(
     crumbleSquash: 0.4,
     crumbleSink: 0.25,
     crumbleMs: 300,
-    /** … with `LINEN`/`BONE` dust: motes, size (m) and life (ms). */
+    /**
+     * … with `LINEN`/`BONE` dust: motes, size (m) and life (ms), spawned within this share
+     * of the body capsule's radius.
+     */
     dustCount: 14,
     dustSize: 0.15,
     dustLifeMs: 700,
+    dustRadius: 0.75,
     /**
      * Not in the prototype's preset (M2 ticket 17, the skinned model): the crossfade between
      * clips on a state change (never inside a step's stand), and the `INK` blob shadow under
@@ -141,6 +145,7 @@ export const mummy = section(
     dustCount: [0, 40, 1],
     dustSize: [0.05, 0.5, 0.01],
     dustLifeMs: [200, 2000, 10],
+    dustRadius: [0, 1.5, 0.05],
     fadeMs: [0, 300, 5],
     blobRadius: [0.1, 1, 0.01],
     blobOpacity: [0, 1, 0.01],

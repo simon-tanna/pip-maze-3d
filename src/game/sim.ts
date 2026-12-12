@@ -32,7 +32,8 @@
  *   surviving landing re-checks the hero against flames only (v2's `checkHazards`). The
  *   hero dies when its centre and a live mummy's, both mid-step, are under two capsule
  *   radii apart (`bodiesTouch`), with the hero's usual gates. `ignoreHazards` stops those
- *   kills too; `mummiesOff` takes the level's mummies out of the sim entirely.
+ *   kills too; `mummiesOff` takes the level's mummies out of the sim entirely, and switching
+ *   it back on mid-level rebuilds the live ones at home, in `patrol`, on the current clock.
  * - Death (`DEATH_TIMING`): at t = 0 the step is cut, the hero takes the start tile facing
  *   south and drops its most recent key; at `gone` it respawns with `graceMs` of grace;
  *   at `unlock` input moves it again (held or buffered keys fire). Coins are untouched.
@@ -58,6 +59,7 @@ import { STEP_MS, stepPosition } from '@core/step';
 import { SPAWN_SAFE_RADIUS, tilesWithin } from '@core/generator';
 import type { MummyTrap } from '@core/generator';
 import { createGridPathfinder } from '@core/grid-path';
+import type { GridPathfinder } from '@core/grid-path';
 import { createMummy } from '@core/mummy-ai';
 import type { Mummy, MummyState } from '@core/mummy-ai';
 import type { GameState, MachineState } from './state';
@@ -246,7 +248,11 @@ export interface Sim {
   readonly input: GridInput;
   /** Dev/e2e switch: hazards ignore the hero (ticket 07's hazard checks); mummies can't kill it either. */
   ignoreHazards: boolean;
-  /** Dev/e2e switch: the level's mummies leave the sim (no ticks, deaths or kills; `mummies()` is empty). Live. */
+  /**
+   * Dev/e2e switch: the level's mummies leave the sim (no ticks, deaths or kills; `mummies()`
+   * is empty). Live. Back on, the live ones restart at home in `patrol` on the current level
+   * clock (their timers didn't run while off); dead ones stay dead.
+   */
   mummiesOff: boolean;
   snapshot(): SimSnapshot;
   /** Simulation time at `alpha` of the way to the next tick, ms (what render draws); alpha is ignored in a hit-stop. */
@@ -450,9 +456,10 @@ export function createSim({
 
   /** The level's mummies in trap order (dead ones stay, so indices are stable). */
   let mummies: Mummy[] = [];
+  let mummiesOff = false;
   /** Live mummies with their trap-order index (none while `mummiesOff`). */
   const liveMummies = (): [number, Mummy][] => {
-    if (self.mummiesOff) return [];
+    if (mummiesOff) return [];
     const live: [number, Mummy][] = [];
     mummies.forEach((m, i) => {
       if (!m.dead) live.push([i, m]);
@@ -461,25 +468,24 @@ export function createSim({
   };
   const killMummy = (index: number, m: Mummy, cause: SimEvents['mummyDied']['cause']) => {
     const t = levelMs();
-    m.kill();
+    m.kill(t);
     emit('mummyDied', { index, atMs: t, position: m.position(t), cause });
   };
   /** A surviving mummy landing re-checks the hero against flames only (v2's `checkHazards`). */
   const landingRecheck = () => {
     if (killable() && lethalAt(tile)?.type === 'flame') kill({ kind: 'flame' });
   };
-  const setMummies = (traps: readonly MummyTrap[]) => {
-    if (traps.length === 0) {
-      mummies = [];
-      return;
-    }
-    const pathfinder = createGridPathfinder(current);
-    const safeZone = tilesWithin(current, startTile(current), SPAWN_SAFE_RADIUS);
-    mummies = traps.map((trap, index) =>
-      createMummy(trap, {
+  let mummyTraps: readonly MummyTrap[] = [];
+  let mummyRefs: { pathfinder: GridPathfinder; safeZone: ReadonlySet<string> } | null = null;
+  /** Trap `index`'s controller, its period starting at `startMs`. */
+  const buildMummy = (index: number, startMs: number): Mummy => {
+    const trap = mummyTraps[index];
+    if (!trap || !mummyRefs) throw new RangeError(`no mummy trap ${index}`);
+    return createMummy(
+      trap,
+      {
         map: current,
-        pathfinder,
-        safeZone,
+        ...mummyRefs,
         hero: () => (death ? null : { ...tile }),
         isLiveForMummy: (col, row) => lethalAt({ col, row }) !== undefined,
         onLand(m) {
@@ -488,8 +494,27 @@ export function createSim({
           else landingRecheck();
         },
         onState: (state, atMs) => emit('mummyState', { index, state, atMs }),
-      }),
+      },
+      startMs,
     );
+  };
+  const setMummies = (traps: readonly MummyTrap[]) => {
+    mummyTraps = traps;
+    if (traps.length === 0) {
+      mummyRefs = null;
+      mummies = [];
+      return;
+    }
+    mummyRefs = {
+      pathfinder: createGridPathfinder(current),
+      safeZone: tilesWithin(current, startTile(current), SPAWN_SAFE_RADIUS),
+    };
+    mummies = traps.map((_, index) => buildMummy(index, 0));
+  };
+  /** `mummiesOff` back on: the live mummies restart now (their timers held while off). */
+  const restartLiveMummies = () => {
+    const t = levelMs();
+    mummies = mummies.map((m, index) => (m.dead ? m : buildMummy(index, t)));
   };
 
   /**
@@ -628,7 +653,13 @@ export function createSim({
   const self: Sim = {
     input,
     ignoreHazards: false,
-    mummiesOff: false,
+    get mummiesOff() {
+      return mummiesOff;
+    },
+    set mummiesOff(off) {
+      if (mummiesOff && !off) restartLiveMummies();
+      mummiesOff = off;
+    },
     update() {
       if (frozen > 0) {
         frozen--;
