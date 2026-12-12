@@ -70,6 +70,74 @@ describe('look', () => {
     });
   });
 
+  it('holds the mummy look preset (map ticket 10) as the human tuned it', () => {
+    expect({ ...look.mummy }).toEqual({
+      height: 2.1,
+      hunchDeg: 18,
+      headDropDeg: -23,
+      torsoWidth: 0.38,
+      torsoDepth: 0.43,
+      reach: 0.54,
+      armRadius: 0.09,
+      armDropDeg: 11,
+      bands: 5,
+      wrapWidth: 0.075,
+      wrapTiltDeg: 16,
+      ribs: 2,
+      jawOpen: 0.09,
+      fingerCurlDeg: 37,
+      footLift: 0.08,
+      stripLength: 0.86,
+      stripSwingDeg: 45,
+      eyeSize: 0.05,
+      eyeSpacing: 0.1,
+      eyeDepth: 0.01,
+      patrolGlow: 1.85,
+      alertPeak: 4.3,
+      alertPeakAt: 0.44,
+      chaseGlow: 5.35,
+      searchFadeMs: 1200,
+      rimStrength: 0.6,
+      rimPower: 2.5,
+      roughness: 0.9,
+      walkBob: 0.05,
+      walkRollDeg: 6,
+      walkStrideDeg: 22,
+      dragDip: 0.03,
+      chaseLeanDeg: 14,
+      chaseBob: 0.09,
+      chaseStrideDeg: 35,
+      chaseArmRaiseDeg: 22,
+      turnMs: 150,
+      alertTurnMs: 200,
+      rearDeg: 30,
+      rearRise: 0.13,
+      rearArmDeg: 45,
+      searchSwivelDeg: 53,
+      popSize: 34,
+      popRise: 28,
+      popMs: 600,
+      popLift: 0.25,
+      crumbleSquash: 0.4,
+      crumbleSink: 0.25,
+      crumbleMs: 300,
+      dustCount: 14,
+      dustSize: 0.15,
+      dustLifeMs: 700,
+    });
+  });
+
+  it('every mummy value sits inside its panel range', () => {
+    const s = lookSections().find((x) => x.name === 'mummy');
+    for (const [key, value] of Object.entries(look.mummy)) {
+      const range = (s?.ranges as Record<string, readonly number[]>)[key];
+      expect(range, key).toBeDefined();
+      const [min = NaN, max = NaN] = range ?? [];
+      expect(value, key).toBeGreaterThanOrEqual(min);
+      expect(value, key).toBeLessThanOrEqual(max);
+    }
+  });
+
   it('registers every section with the panel registry', () => {
     const names = lookSections().map((s) => s.name);
     for (const name of Object.keys(look)) expect(names).toContain(name);
