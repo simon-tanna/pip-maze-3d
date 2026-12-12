@@ -1,5 +1,6 @@
 /**
- * M2 ticket 11: level 4's mummy, drawn as the greybox capsule, kills and dies in the game.
+ * M2 tickets 11 and 17: level 4's mummy (ticket 11's greybox capsule, now ticket 17's skinned
+ * model) kills and dies in the game.
  *
  * Level 4 (`LEVEL_4`) has one mummy, patrolling row 1 between columns 14 and 17. Column 13
  * runs south from the patrol's west end, past (13,3), to (13,5); row 5 runs east from there
@@ -12,7 +13,7 @@
  *   (13,1), waits for the chase, backs down column 13 to (13,5), waits for the mummy to come
  *   down the column after it, then steps east onto the flame at (15,5). The mummy follows it
  *   onto the flame (the goal tile is exempt from its live-tile veto), and the flame kills it
- *   (`mummyDied.cause` flame); the capsule crumbles and hides.
+ *   (`mummyDied.cause` flame); the model crumbles and hides.
  *
  * Both work from any phase of the patrol (headless search over 0–6 s of boot slack), so
  * neither depends on how many frames ran before `boot` paused the sim. Waits run in the
@@ -56,9 +57,11 @@ interface Entry {
   position?: { x: number; z: number };
 }
 
-interface InstancedLike {
-  count: number;
-  instanceMatrix: { array: ArrayLike<number> };
+interface ObjectLike {
+  visible: boolean;
+  position: { x: number; z: number };
+  scale: { x: number; y: number };
+  getObjectByName(name: string): ObjectLike | undefined;
 }
 
 interface Win extends DevGameWindow {
@@ -74,10 +77,10 @@ interface Win extends DevGameWindow {
     level: Level | null;
     heroView: { fx(): { flash: number; flashColor: string; knockback: number } };
     mummies: {
+      anchors(index: number): { eyes: { y: number } } | null;
+      pose(index: number): { clip: string; eyeGlow: number } | null;
       group: {
-        getObjectByName(
-          name: string,
-        ): (InstancedLike & { visible: boolean; position: { x: number; z: number } }) | undefined;
+        getObjectByName(name: string): ObjectLike | undefined;
       };
     };
     sim: DevGameWindow['__game']['sim'] & {
@@ -167,11 +170,13 @@ const expectRigAtBaseline = async (page: Page) => {
   expect(r).toEqual({ programs: r.baseline, baseline: r.baseline, violations: 0 });
 };
 
-/** The capsule mesh: how many it draws, and instance 0's height scale (0: hidden). */
+/** Mummy 0's model: how many it draws (0 or 1), and its height scale (0: hidden). */
 const capsule = (page: Page) =>
   page.evaluate(() => {
-    const mesh = (window as unknown as Win).__game.mummies.group.getObjectByName('mummies');
-    return { count: mesh?.count ?? -1, scaleY: mesh?.instanceMatrix.array[5] ?? -1 };
+    const slot = (window as unknown as Win).__game.mummies.group.getObjectByName('mummy_0');
+    const body = slot?.getObjectByName('mummy_body');
+    const shown = !!slot?.visible && (slot?.scale.x ?? 0) > 0;
+    return { count: shown ? 1 : 0, scaleY: shown ? (body?.scale.y ?? -1) : 0 };
   });
 
 test('a level-4 mummy kills the hero on contact (cause mummy), and the programs hold', async ({
@@ -182,6 +187,15 @@ test('a level-4 mummy kills the hero on contact (cause mummy), and the programs 
   await record(page);
   await expectRigAtBaseline(page); // after the build
   expect(await capsule(page)).toMatchObject({ count: 1 });
+  // The skinned model (ticket 17): patrolling, eyes lit under the bloom line, its eyes
+  // read off the skeleton for the pops.
+  const patrol = await page.evaluate(() => {
+    const m = (window as unknown as Win).__game.mummies;
+    return { pose: m.pose(0), eyes: m.anchors(0)?.eyes };
+  });
+  expect(patrol.pose?.eyeGlow).toBeCloseTo(1.85, 6);
+  expect(['idle', 'walk']).toContain(patrol.pose?.clip);
+  expect(patrol.eyes?.y).toBeGreaterThan(1.7);
 
   await game.hazardsOff(true);
   expect(await game.walk(TO_SIGHT, { frames: 'last' })).toMatchObject({ tile: SIGHT });
@@ -256,7 +270,7 @@ test('a mummy lured onto a live flame dies (cause flame), crumbles, and the prog
   );
   expect((await recorded(page)).filter((e) => e.type === 'died')).toEqual([]);
 
-  // The capsule crumbles (squashing), then hides.
+  // The model crumbles (squashing), then hides.
   await game.advance(CRUMBLE_MS / 2);
   const mid = await capsule(page);
   expect(mid.count).toBe(1);

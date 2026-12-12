@@ -19,6 +19,8 @@
  *   several spikes' dust at once.
  * - A wall spike's telegraph (`wallSpikeDust`, M2 ticket 14): as many motes, falling from
  *   just above each slot's cones and drifting into the corridor (`look.fx.wallDust*`).
+ * - A mummy's crumble (`mummyDust`, M2 ticket 17): `look.mummy.dustCount` motes of `LINEN` /
+ *   `BONE` dust (its size and life) rising off the body.
  * - `shake(t)`: the death's positional camera shake, none under reduced motion.
  */
 import {
@@ -35,6 +37,7 @@ import {
 import type { Blending } from 'three';
 import { mulberry32 } from '@core/generator';
 import type { Rng, WallSpikeAxis } from '@core/generator';
+import { BODY_CAPSULE } from '@core/blade';
 import { TILE_SIZE } from '@core/grid';
 import type { WorldXZ } from '@core/grid';
 import { DEATH_TIMING } from '@game/sim';
@@ -99,6 +102,8 @@ export interface Fx {
   floorSpikeDust(at: WorldXZ, atMs: number): void;
   /** A wall spike on the tile centred at `at`, walls along `axis`, starts its telegraph: dust. */
   wallSpikeDust(at: WorldXZ, axis: WallSpikeAxis, atMs: number): void;
+  /** A mummy dies at `at` at simulation time `atMs`: its crumble's dust goes up. */
+  mummyDust(at: WorldXZ, atMs: number): void;
   /** Draw every pool at simulation time `timeMs`. */
   update(timeMs: number): void;
   /** The live particles drawn on the last update. */
@@ -212,6 +217,7 @@ export function createFx(opts: FxOptions): Fx {
   group.add(normal.mesh, additive.mesh);
   const dustColours = [color('SAND'), color('STONE_LIGHT')];
   const gold = color('GOLD_LIGHT');
+  const linenColours = [color('LINEN'), color('BONE')];
 
   let rng: Rng = mulberry32(FX_SALT);
   /** The death time is the sim's (`heroDiedAt`); null until `listen`. */
@@ -406,6 +412,37 @@ export function createFx(opts: FxOptions): Fx {
           vz: -dz * drift,
           gravity: f.wallDustGravity,
         });
+      }
+    },
+    mummyDust(at, atMs) {
+      const f = look.fx;
+      const m = look.mummy;
+      for (let n = 0; n < Math.round(m.dustCount); n++) {
+        // From inside the body, up to its waist, rising and drifting outward.
+        const az = rng() * Math.PI * 2;
+        const r = range(0, BODY_CAPSULE.radius * 0.75);
+        const el = (range(f.dustElevationMin, f.dustElevationMax) * Math.PI) / 180;
+        const speed = range(f.dustSpeedMin, f.dustSpeedMax);
+        const tint = linenColours[rng() < f.dustSandShare ? 0 : 1] ?? gold;
+        normal.slots[normal.take()] = {
+          kind: 'dust',
+          startMs: atMs,
+          lifeMs: m.dustLifeMs,
+          x: at.x + r * Math.cos(az),
+          y: range(f.dustY, m.height / 2),
+          z: at.z + r * Math.sin(az),
+          vx: speed * Math.cos(el) * Math.cos(az),
+          vy: speed * Math.sin(el),
+          vz: speed * Math.cos(el) * Math.sin(az),
+          gravity: 0,
+          size: m.dustSize,
+          from: f.dustScaleFrom,
+          to: f.dustScaleTo,
+          alpha: f.dustAlpha,
+          r: tint.r,
+          g: tint.g,
+          b: tint.b,
+        };
       }
     },
     update(timeMs) {

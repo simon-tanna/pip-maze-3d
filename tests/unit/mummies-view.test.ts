@@ -1,230 +1,500 @@
-import { describe, expect, it } from 'vitest';
-import { Box3, Color, Matrix4 } from 'three';
-import type { InstancedMesh, Material, Mesh, Object3D } from 'three';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { Box3 } from 'three';
+import type { Camera, Material, Mesh, MeshStandardMaterial, Object3D, Scene } from 'three';
+import type { WebGLRenderer, BufferGeometry, Group } from 'three';
+import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { instantiateCharacter } from '@assets/models';
 import { BODY_CAPSULE } from '@core/blade';
-import type { WorldXZ } from '@core/grid';
+import type { Dir } from '@core/grid-input';
+import { tileToWorld } from '@core/grid';
+import type { GridPos, WorldXZ } from '@core/grid';
+import { MUMMY_TIMING } from '@core/mummy-ai';
 import type { MummyState } from '@core/mummy-ai';
 import type { MummyNow } from '@game/sim';
+import { facingYaw } from '@render/hero';
 import { look } from '@render/look';
-import { createMummiesView, MUMMY_CAPACITY } from '@render/mummies';
+import {
+  clipFor,
+  createMummiesView,
+  crumbleAt,
+  eyeGlow,
+  gaitTime,
+  MUMMY_CAPACITY,
+  MUMMY_MODEL,
+  STAND_MS,
+  turnTo,
+  yawAt,
+  yawToward,
+} from '@render/mummies';
+import type { MummiesViewOptions, MummyFrame } from '@render/mummies';
+import { parseModel } from './support/glb';
 
-const mummy = (index: number, state: MummyState, alive = true): MummyNow => ({
-  index,
-  state,
-  from: { col: 0, row: 0 },
-  to: { col: 0, row: 0 },
-  progress: 1,
-  facing: 'south',
-  alive,
+let gltf: GLTF;
+beforeAll(async () => {
+  gltf = await parseModel(MUMMY_MODEL);
 });
-const AT: WorldXZ = { x: 7, z: 3 };
-const frame = (levelMs: number, at: WorldXZ = AT) => ({ levelMs, position: () => at });
+const view = (opts: MummiesViewOptions = {}) =>
+  createMummiesView(
+    Array.from({ length: MUMMY_CAPACITY }, () => instantiateCharacter(gltf)),
+    opts,
+  );
 
-const capsules = (root: Object3D) => root.getObjectByName('mummies') as InstancedMesh;
-
-/** Instance `i`'s world-space bounds (the capsule geometry under its instance matrix). */
-const bounds = (mesh: InstancedMesh, i: number) => {
-  const m = new Matrix4();
-  mesh.getMatrixAt(i, m);
-  mesh.geometry.computeBoundingBox();
-  return (mesh.geometry.boundingBox as Box3).clone().applyMatrix4(m);
+const T = (c: number, r: number): GridPos => ({ col: c, row: r });
+const mummy = (state: MummyState, over: Partial<MummyNow> = {}): MummyNow => ({
+  index: 0,
+  state,
+  from: T(5, 1),
+  to: T(5, 1),
+  progress: 1,
+  facing: 'east',
+  alive: true,
+  ...over,
+});
+const AT: WorldXZ = tileToWorld(5, 1);
+const frame = (levelMs: number, at: WorldXZ = AT, hero?: WorldXZ): MummyFrame => ({
+  levelMs,
+  position: () => at,
+  ...(hero ? { hero } : {}),
+});
+/** A step from `from` to `to` at `progress`, drawn where the sim would put it. */
+const stepping = (state: MummyState, from: GridPos, to: GridPos, progress: number) => {
+  const a = tileToWorld(from.col, from.row);
+  const b = tileToWorld(to.col, to.row);
+  const at = { x: a.x + (b.x - a.x) * progress, z: a.z + (b.z - a.z) * progress };
+  const facing: Dir =
+    to.col > from.col ? 'east' : to.col < from.col ? 'west' : to.row > from.row ? 'south' : 'north';
+  return { now: mummy(state, { from, to, progress, facing }), at };
 };
-/** Instance `i`'s drawn height (0: collapsed, hidden). */
-const heightOf = (mesh: InstancedMesh, i: number) => {
-  const b = bounds(mesh, i);
-  return b.max.y - b.min.y;
-};
 
-/** What decides a program: material type and custom key, instancing, instance colour. */
-const programKeys = (root: Object3D) => {
-  const keys = new Set<string>();
+const slot = (root: Object3D) => root.getObjectByName('mummy_0') as Group;
+const body = (root: Object3D) => slot(root).getObjectByName('mummy_body') as Object3D;
+const eyeMaterial = (root: Object3D) => {
+  let eye: MeshStandardMaterial | null = null;
   root.traverse((o) => {
-    const mesh = o as Mesh;
-    if (!mesh.isMesh) return;
-    const im = o as InstancedMesh;
-    const mat = mesh.material as Material;
-    keys.add(
-      [mat.type, mat.customProgramCacheKey(), !!im.isInstancedMesh, !!im.instanceColor].join('|'),
-    );
+    const m = (o as Mesh).material as MeshStandardMaterial | undefined;
+    if ((o as Mesh).isMesh && m?.name === 'CURSE') eye = m;
   });
-  return keys;
+  if (!eye) throw new Error('no eye material');
+  return eye as MeshStandardMaterial;
 };
+/** Finish the boot warm, as the first rendered frame does. */
+const warmed = (root: Object3D) => {
+  const meshes: Mesh[] = [];
+  root.traverse((o) => {
+    if ((o as Mesh).isMesh) meshes.push(o as Mesh);
+  });
+  for (const m of meshes) {
+    m.onAfterRender(
+      null as unknown as WebGLRenderer,
+      null as unknown as Scene,
+      null as unknown as Camera,
+      m.geometry as BufferGeometry,
+      m.material as Material,
+      null as unknown as Group,
+    );
+  }
+};
+/** Angle a minus b, wrapped to (−π, π]. */
+const diff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
-describe('mummies view (greybox capsule)', () => {
-  it('holds the most mummies a slice level places (1, on level 4)', () => {
-    expect(MUMMY_CAPACITY).toBe(1);
-    expect(capsules(createMummiesView().group).instanceMatrix.count).toBe(1);
+describe('mummy gait: clip time from step progress', () => {
+  const D = 0.8; // walk: two 400 ms steps
+
+  it('each step is half the clip, the half chosen by the parity of the tile it leaves', () => {
+    expect(gaitTime(T(4, 1), T(5, 1), 0, D)).toBeCloseTo(D / 2, 9); // (4+1) odd: second half
+    expect(gaitTime(T(4, 1), T(5, 1), 0.5, D)).toBeCloseTo(0.75 * D, 9);
+    expect(gaitTime(T(5, 1), T(6, 1), 0, D)).toBeCloseTo(0, 9);
+    expect(gaitTime(T(5, 1), T(6, 1), 0.25, D)).toBeCloseTo(D / 8, 9);
   });
 
-  it('stands a 0.8 m × 2.1 m capsule on the floor at the mummy’s position', () => {
-    const view = createMummiesView();
-    view.build([mummy(0, 'patrol')]);
-    view.update([mummy(0, 'patrol')], frame(0));
-    const mesh = capsules(view.group);
-    expect(mesh.count).toBe(1);
-    const b = bounds(mesh, 0);
-    expect(b.min.y).toBeCloseTo(0, 6);
-    expect(b.max.y).toBeCloseTo(look.mummy.height, 6);
-    expect(b.max.x - b.min.x).toBeCloseTo(2 * BODY_CAPSULE.radius, 6);
-    expect(b.max.z - b.min.z).toBeCloseTo(2 * BODY_CAPSULE.radius, 6);
-    expect((b.min.x + b.max.x) / 2).toBeCloseTo(AT.x, 6);
-    expect((b.min.z + b.max.z) / 2).toBeCloseTo(AT.z, 6);
+  it('runs on across chained steps, and the stand holds the pose the step ended on', () => {
+    // End of the step 4→5, the stand on 5, and the start of 5→6 are one pose.
+    const end = gaitTime(T(4, 1), T(5, 1), 1, D);
+    const stand = gaitTime(T(5, 1), T(5, 1), 1, D);
+    const next = gaitTime(T(5, 1), T(6, 1), 0, D);
+    expect(end % D).toBeCloseTo(0, 9);
+    expect(stand).toBeCloseTo(0, 9);
+    expect(next).toBeCloseTo(0, 9);
+    // And the other parity: the stand at the end of 5→6 is the clip's midpoint.
+    expect(gaitTime(T(5, 1), T(6, 1), 1, D)).toBeCloseTo(D / 2, 9);
+    expect(gaitTime(T(6, 1), T(6, 1), 1, D)).toBeCloseTo(D / 2, 9);
   });
 
-  it('follows the position it is handed each frame (mid-step included)', () => {
-    const view = createMummiesView();
-    view.build([mummy(0, 'chase')]);
-    view.update([mummy(0, 'chase')], frame(0, { x: 4.5, z: 9.25 }));
-    const b = bounds(capsules(view.group), 0);
-    expect((b.min.x + b.max.x) / 2).toBeCloseTo(4.5, 6);
-    expect((b.min.z + b.max.z) / 2).toBeCloseTo(9.25, 6);
+  it('walk and chase stay planted through their stands; longer stands idle', () => {
+    expect(STAND_MS).toEqual({ walk: 200, chase: 150 });
+    for (const s of ['patrol', 'return'] as const) {
+      expect(clipFor(s, 0)).toBe('walk');
+      expect(clipFor(s, 200)).toBe('walk');
+      expect(clipFor(s, 201)).toBe('idle');
+    }
+    expect(clipFor('chase', 150)).toBe('chase');
+    expect(clipFor('chase', 151)).toBe('idle');
+    expect(clipFor('alert', 1e6)).toBe('alert');
+    expect(clipFor('search', 0)).toBe('search');
   });
 
-  it('colours each state differently', () => {
-    const view = createMummiesView();
-    view.build([mummy(0, 'patrol')]);
-    const mesh = capsules(view.group);
-    const states: MummyState[] = ['patrol', 'alert', 'chase', 'search', 'return'];
-    const colours = states.map((s) => {
-      view.update([mummy(0, s)], frame(0));
-      const c = new Color();
-      mesh.getColorAt(0, c);
-      return c.getHexString();
+  it('the view drives the clip from the drawn position mid-step (not the tick’s progress)', () => {
+    const v = view();
+    v.build([]);
+    // Patrolling 4 → 5, a third of the way, but the sim's progress is a tick stale.
+    const s = stepping('patrol', T(4, 1), T(5, 1), 1 / 3);
+    v.update([{ ...s.now, progress: 0.3 }], frame(1000, s.at));
+    const walk = v.pose(0)?.times.walk ?? NaN;
+    const duration = 2 * (MUMMY_TIMING.patrolStep / 1000);
+    expect(walk).toBeCloseTo(gaitTime(T(4, 1), T(5, 1), 1 / 3, duration), 6);
+  });
+
+  it('a stand between patrol steps keeps walk at full weight (no crossfade to idle)', () => {
+    const v = view();
+    v.build([]);
+    let t = 600;
+    // Step 4 → 5 over 400 ms (the first patrol tick of a level idles until the step).
+    for (let p = 0; p <= 1; p += 0.25, t += 100) {
+      const s = stepping('patrol', T(4, 1), T(5, 1), p);
+      v.update([s.now], frame(t, s.at));
+    }
+    t += look.mummy.fadeMs; // the idle → walk crossfade is long over
+    v.update([mummy('patrol', { from: T(5, 1), to: T(5, 1) })], frame(t));
+    for (const dt of [0, 100, STAND_MS.walk - 1]) {
+      v.update([mummy('patrol')], frame(t + dt));
+      expect(v.pose(0)?.clip).toBe('walk');
+      expect(v.pose(0)?.weights.walk).toBe(1);
+      expect(v.pose(0)?.weights.idle).toBe(0);
+    }
+  });
+
+  it('alert plays once over its 350 ms; search loops its 1.2 s', () => {
+    const v = view();
+    v.build([]);
+    v.update([mummy('patrol')], frame(0));
+    v.stateChanged(0, 'alert', 1000);
+    v.update([mummy('alert')], frame(1000 + 175));
+    expect(v.pose(0)?.times.alert).toBeCloseTo(0.175, 6);
+    v.update([mummy('alert')], frame(1000 + 500));
+    expect(v.pose(0)?.times.alert).toBeCloseTo(MUMMY_TIMING.alert / 1000, 6);
+    expect(v.pose(0)?.weights.alert).toBe(1);
+    v.stateChanged(0, 'search', 2000);
+    v.update([mummy('search')], frame(2000 + 1200 + 300));
+    expect(v.pose(0)?.clip).toBe('search');
+    expect(v.pose(0)?.times.search).toBeCloseTo(0.3, 6);
+  });
+
+  it('a clip change crossfades over fadeMs', () => {
+    const v = view();
+    v.build([]);
+    v.update([mummy('patrol')], frame(0));
+    v.update([mummy('alert')], frame(1000));
+    const half = v.pose(0);
+    expect(half?.clip).toBe('alert');
+    v.update([mummy('alert')], frame(1000 + look.mummy.fadeMs / 2));
+    expect(v.pose(0)?.weights.alert).toBeCloseTo(0.5, 6);
+    expect(v.pose(0)?.weights.idle).toBeCloseTo(0.5, 6);
+    v.update([mummy('alert')], frame(1000 + look.mummy.fadeMs));
+    expect(v.pose(0)?.weights.alert).toBe(1);
+  });
+});
+
+describe('mummy facing (render-only)', () => {
+  it('turnTo takes the shortest arc (north → west turns a quarter, not three)', () => {
+    const start = { from: facingYaw('north'), delta: 0, startMs: 0, durationMs: 0 };
+    const turn = turnTo(start, facingYaw('west'), 100, 150);
+    expect(Math.abs(turn.delta)).toBeCloseTo(Math.PI / 2, 9);
+    expect(diff(yawAt(turn, 100 + 75), facingYaw('north'))).toBeCloseTo(
+      Math.sign(turn.delta) * (Math.PI / 4),
+      9,
+    );
+    expect(diff(yawAt(turn, 400), facingYaw('west'))).toBeCloseTo(0, 9);
+  });
+
+  it('the view turns to a new sim facing over turnMs (150) of level time', () => {
+    const v = view();
+    v.build([]);
+    const T150 = look.mummy.turnMs;
+    expect(T150).toBe(150);
+    v.update([mummy('patrol', { facing: 'east' })], frame(0));
+    expect(diff(body(v.group).rotation.y, facingYaw('east'))).toBeCloseTo(0, 9);
+    v.update([mummy('patrol', { facing: 'south' })], frame(1000));
+    v.update([mummy('patrol', { facing: 'south' })], frame(1000 + T150 / 2));
+    expect(diff(body(v.group).rotation.y, facingYaw('east'))).toBeCloseTo(-Math.PI / 4, 9);
+    v.update([mummy('patrol', { facing: 'south' })], frame(1000 + T150));
+    expect(diff(body(v.group).rotation.y, facingYaw('south'))).toBeCloseTo(0, 9);
+  });
+
+  it('on alert it turns to face the hero over alertTurnMs (200), whatever the sim facing', () => {
+    const v = view();
+    v.build([]);
+    const ms = look.mummy.alertTurnMs;
+    expect(ms).toBe(200);
+    v.update([mummy('patrol', { facing: 'east' })], frame(0));
+    // The hero is north-west of the mummy: the turn heads there, not to the step facing.
+    const hero = { x: AT.x - 4, z: AT.z - 4 };
+    const target = yawToward(AT, hero);
+    v.stateChanged(0, 'alert', 1000);
+    v.update([mummy('alert', { facing: 'east' })], frame(1000, AT, hero));
+    expect(diff(body(v.group).rotation.y, facingYaw('east'))).toBeCloseTo(0, 9);
+    v.update([mummy('alert', { facing: 'east' })], frame(1000 + ms / 2, AT, hero));
+    const mid = diff(body(v.group).rotation.y, facingYaw('east'));
+    expect(mid).toBeCloseTo(diff(target, facingYaw('east')) / 2, 9);
+    // The hero moving mid-alert doesn't re-aim it.
+    v.update([mummy('alert', { facing: 'east' })], frame(1000 + ms, AT, { x: 0, z: 0 }));
+    expect(diff(body(v.group).rotation.y, target)).toBeCloseTo(0, 9);
+    // The chase's first step turns to its own facing over turnMs.
+    v.update([mummy('chase', { facing: 'north' })], frame(1400, AT, hero));
+    v.update([mummy('chase', { facing: 'north' })], frame(1400 + look.mummy.turnMs, AT, hero));
+    expect(diff(body(v.group).rotation.y, facingYaw('north'))).toBeCloseTo(0, 9);
+  });
+});
+
+describe('mummy eyes: CURSE emissive per state over time', () => {
+  const m = look.mummy;
+
+  it('patrol and return glow just under the bloom line; chase holds above the alert peak', () => {
+    expect(eyeGlow('patrol', 0)).toBe(1.85);
+    expect(eyeGlow('return', 5000)).toBe(1.85);
+    expect(eyeGlow('chase', 0)).toBe(5.35);
+    expect(eyeGlow('chase', 9000)).toBe(5.35);
+  });
+
+  it('alert ramps from patrol to 4.3 at 44% of its 350 ms, then holds', () => {
+    const peakMs = 0.44 * MUMMY_TIMING.alert;
+    expect(eyeGlow('alert', 0)).toBeCloseTo(m.patrolGlow, 9);
+    expect(eyeGlow('alert', peakMs / 2)).toBeCloseTo((m.patrolGlow + 4.3) / 2, 9);
+    expect(eyeGlow('alert', peakMs)).toBeCloseTo(4.3, 9);
+    expect(eyeGlow('alert', MUMMY_TIMING.alert)).toBeCloseTo(4.3, 9);
+  });
+
+  it('search fades from chase back to patrol over 1.2 s', () => {
+    expect(eyeGlow('search', 0)).toBeCloseTo(m.chaseGlow, 9);
+    expect(eyeGlow('search', 600)).toBeCloseTo((m.chaseGlow + m.patrolGlow) / 2, 9);
+    expect(eyeGlow('search', 1200)).toBeCloseTo(m.patrolGlow, 9);
+    expect(eyeGlow('search', 5000)).toBeCloseTo(m.patrolGlow, 9);
+  });
+
+  it('the view lights only the CURSE eyes, from the state’s entry time', () => {
+    const v = view();
+    v.build([]);
+    v.update([mummy('patrol')], frame(0));
+    v.stateChanged(0, 'alert', 1000);
+    v.update([mummy('alert')], frame(1000 + 0.44 * MUMMY_TIMING.alert));
+    const eye = eyeMaterial(v.group);
+    expect(eye.emissiveIntensity).toBeCloseTo(4.3, 6);
+    expect(eye.emissive.getHex()).not.toBe(0);
+    v.group.traverse((o) => {
+      const mat = (o as Mesh).material as MeshStandardMaterial | undefined;
+      if (!(o as Mesh).isMesh || !mat || mat.name === 'CURSE' || !mat.emissive) return;
+      expect(mat.emissive.getHex()).toBe(0);
     });
-    expect(new Set(colours).size).toBe(states.length);
+  });
+});
+
+describe('mummy crumble', () => {
+  const m = look.mummy;
+
+  it('squashes to 40%, sinks 0.25 m and puts the eyes out over 300 ms, then hides', () => {
+    expect([m.crumbleMs, m.crumbleSquash, m.crumbleSink]).toEqual([300, 0.4, 0.25]);
+    expect(crumbleAt(0)).toEqual({ squash: 1, sink: 0, eyes: 1, visible: true });
+    const half = crumbleAt(150);
+    expect(half.squash).toBeCloseTo(0.7, 9);
+    expect(half.sink).toBeCloseTo(0.125, 9);
+    expect(half.eyes).toBeCloseTo(0.5, 9);
+    expect(crumbleAt(299.999).visible).toBe(true);
+    expect(crumbleAt(300).visible).toBe(false);
   });
 
-  it('draws nothing while the sim reports no mummies (mummiesOff)', () => {
-    const view = createMummiesView();
-    view.build([mummy(0, 'patrol')]);
-    view.update([], frame(0));
-    expect(capsules(view.group).count).toBe(0);
+  it('the view runs it from the kill time on the level clock, so it pauses and replays', () => {
+    const v = view();
+    warmed(v.group);
+    v.build([]);
+    v.update([mummy('chase')], frame(900));
+    v.died(0, 1000);
+    const dead = [mummy('chase', { alive: false })];
+    v.update(dead, frame(1000));
+    expect(body(v.group).scale.y).toBe(1);
+    expect(eyeMaterial(v.group).emissiveIntensity).toBeCloseTo(m.chaseGlow, 6);
+    v.update(dead, frame(1150));
+    const y = body(v.group).scale.y;
+    expect(y).toBeCloseTo(0.7, 6);
+    expect(body(v.group).position.y).toBeCloseTo(-0.125, 6);
+    expect(eyeMaterial(v.group).emissiveIntensity).toBeCloseTo(m.chaseGlow / 2, 6);
+    v.update(dead, frame(1150)); // a paused sim (hit-stop, dev pause) holds the frame
+    expect(body(v.group).scale.y).toBe(y);
+    v.update(dead, frame(1075)); // replayed: an earlier time draws the earlier pose
+    expect(body(v.group).scale.y).toBeCloseTo(0.85, 6);
+    v.update(dead, frame(1300));
+    expect(slot(v.group).visible).toBe(false);
+    expect(v.pose(0)?.visible).toBe(false);
   });
 
-  it('crumbles from the kill time: squashes and sinks over crumbleMs, then hides', () => {
-    const { crumbleMs, crumbleSquash, crumbleSink } = look.mummy;
-    const view = createMummiesView();
-    view.build([mummy(0, 'chase')]);
-    view.died(0, 1000);
-    const mesh = capsules(view.group);
-    const dead = [mummy(0, 'chase', false)];
-    view.update(dead, frame(1000));
-    expect(bounds(mesh, 0).max.y).toBeCloseTo(look.mummy.height, 6);
-    view.update(dead, frame(1000 + crumbleMs / 2));
-    const half = bounds(mesh, 0);
-    expect(half.max.y).toBeLessThan(look.mummy.height);
-    expect(half.max.y).toBeGreaterThan(look.mummy.height * crumbleSquash - crumbleSink);
-    view.update(dead, frame(1000 + crumbleMs - 1e-6));
-    const end = bounds(mesh, 0);
-    expect(end.max.y).toBeCloseTo(look.mummy.height * crumbleSquash - crumbleSink, 3);
-    view.update(dead, frame(1000 + crumbleMs + 1));
-    expect(heightOf(mesh, 0)).toBe(0);
+  it('a mummy reported dead with no kill time is hidden; a new level forgets kills', () => {
+    const v = view();
+    warmed(v.group);
+    v.build([]);
+    v.update([mummy('patrol', { alive: false })], frame(0));
+    expect(slot(v.group).visible).toBe(false);
+    v.died(0, 0);
+    v.build([]);
+    v.update([mummy('patrol')], frame(5000));
+    expect(slot(v.group).visible).toBe(true);
+    expect(body(v.group).scale.y).toBe(1);
+  });
+});
+
+describe('mummies view: the model in the level', () => {
+  it('holds the most mummies a slice level places (1, on level 4), one character each', () => {
+    expect(MUMMY_CAPACITY).toBe(1);
+    expect(() => createMummiesView([])).toThrow();
   });
 
-  it('the crumble runs on sim time: the same level time draws the same frame', () => {
-    const view = createMummiesView();
-    view.build([mummy(0, 'chase')]);
-    view.died(0, 500);
-    const dead = [mummy(0, 'chase', false)];
-    const mesh = capsules(view.group);
-    view.update(dead, frame(600));
-    const a = bounds(mesh, 0).max.y;
-    view.update(dead, frame(600)); // a paused sim (hit-stop, dev pause) holds the frame
-    expect(bounds(mesh, 0).max.y).toBe(a);
+  it('stands the 2.1 m model on the floor at the mummy’s position, inside the body capsule', () => {
+    const v = view();
+    v.build([]);
+    v.update([mummy('patrol', { facing: 'south' })], frame(0));
+    expect(slot(v.group).position.x).toBe(AT.x);
+    expect(slot(v.group).position.z).toBe(AT.z);
+    v.group.updateMatrixWorld(true);
+    const b = new Box3().setFromObject(body(v.group), true);
+    expect(b.min.y).toBeGreaterThan(-0.05);
+    expect(b.max.y).toBeGreaterThan(2.0);
+    expect(b.max.y).toBeLessThan(2.2);
+    expect(b.max.x - b.min.x).toBeLessThan(2 * BODY_CAPSULE.radius);
   });
 
-  it('a mummy reported dead with no kill time is hidden', () => {
-    const view = createMummiesView();
-    view.build([mummy(0, 'patrol')]);
-    view.update([mummy(0, 'patrol', false)], frame(0));
-    expect(heightOf(capsules(view.group), 0)).toBe(0);
-  });
-
-  it('a new level forgets the last one’s kills', () => {
-    const view = createMummiesView();
-    view.build([mummy(0, 'chase')]);
-    view.died(0, 0);
-    view.build([mummy(0, 'patrol')]);
-    view.update([mummy(0, 'patrol')], frame(5000));
-    expect(bounds(capsules(view.group), 0).max.y).toBeCloseTo(look.mummy.height, 6);
-  });
-
-  it('warms at creation: a zero-scale, never-culled prototype', () => {
-    const view = createMummiesView({ truth: true });
-    const proto = view.group.getObjectByName('mummies_prototype');
-    expect(proto?.scale.x).toBe(0);
+  it('casts shadows, with a CURSE_DARK rim (its own program key) at the preset roughness', () => {
+    const v = view();
+    v.build([]);
+    v.update([mummy('patrol')], frame(0));
     let meshes = 0;
-    proto?.traverse((o) => {
+    body(v.group).traverse((o) => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh) return;
+      meshes++;
+      expect(mesh.castShadow).toBe(true);
+      const mat = mesh.material as MeshStandardMaterial;
+      expect(mat.customProgramCacheKey()).toBe('mummy-rim');
+      expect(mat.roughness).toBe(look.mummy.roughness);
+    });
+    expect(meshes).toBeGreaterThan(0);
+    expect(slot(v.group).getObjectByName('mummy_blob')).toBeDefined();
+  });
+
+  it('two views own their materials (the parse is shared)', () => {
+    const a = view();
+    const b = view();
+    expect(eyeMaterial(a.group)).not.toBe(eyeMaterial(b.group));
+  });
+
+  it('warms at creation: every mesh drawn once at zero scale, never culled', () => {
+    const v = view({ truth: true });
+    expect(slot(v.group).scale.x).toBe(0);
+    expect(slot(v.group).visible).toBe(true);
+    let meshes = 0;
+    slot(v.group).traverse((o) => {
       if (!(o as Mesh).isMesh) return;
       meshes++;
       expect(o.frustumCulled).toBe(false);
       expect(o.visible).toBe(true);
     });
-    expect(meshes).toBe(2); // the capsule and the contact circle
+    expect(meshes).toBeGreaterThan(1);
+    // Once drawn, an unused slot hides; a used one shows at full scale.
+    v.build([]);
+    v.update([], frame(0));
+    warmed(v.group);
+    expect(slot(v.group).visible).toBe(false);
+    v.update([mummy('patrol')], frame(0));
+    expect(slot(v.group).visible).toBe(true);
+    expect(slot(v.group).scale.x).toBe(1);
   });
 
-  it('an empty view holds every program key a full one draws', () => {
-    const full = createMummiesView({ truth: true });
-    full.build([mummy(0, 'chase')]);
-    full.showTruth = true;
-    full.update([mummy(0, 'chase')], frame(0));
-    const empty = createMummiesView({ truth: true });
-    empty.build([]);
-    expect(programKeys(full.group).size).toBeGreaterThan(1); // the capsules and the circles
-    expect([...programKeys(empty.group)]).toEqual(
-      expect.arrayContaining([...programKeys(full.group)]),
-    );
+  it('draws nothing while the sim reports no mummies (mummiesOff)', () => {
+    const v = view();
+    warmed(v.group);
+    v.build([]);
+    v.update([mummy('patrol')], frame(0));
+    v.update([], frame(0));
+    expect(slot(v.group).visible).toBe(false);
+    expect(v.anchors(0)).toBeNull();
   });
 
-  it('teardown empties the level; geometry and material are shared, never disposed', () => {
-    const a = createMummiesView();
-    const b = createMummiesView();
-    a.build([mummy(0, 'patrol')]);
-    a.update([mummy(0, 'patrol')], frame(0));
-    expect(capsules(a.group).geometry).toBe(capsules(b.group).geometry);
-    expect(capsules(a.group).material).toBe(capsules(b.group).material);
-    a.teardown();
-    expect(capsules(a.group).count).toBe(0);
+  it('reads the head and eyes off the skeleton, following the body', () => {
+    const v = view();
+    v.build([]);
+    expect(v.anchors(0)).toBeNull(); // not drawn yet
+    v.update([mummy('patrol', { facing: 'south' })], frame(0));
+    const a = v.anchors(0);
+    if (!a) throw new Error('no anchors');
+    const { eyes, head } = a;
+    expect(eyes.x).toBeCloseTo(AT.x, 1);
+    expect(eyes.z).toBeGreaterThan(AT.z); // facing south (+z): the face is ahead
+    expect(eyes.y).toBeGreaterThan(1.7);
+    expect(head.y).toBeGreaterThan(eyes.y);
+    expect(head.y).toBeLessThan(2.3);
+    // Facing north, the face is on the other side.
+    v.update([mummy('patrol', { facing: 'north' })], frame(10_000));
+    v.update([mummy('patrol', { facing: 'north' })], frame(10_000 + look.mummy.turnMs));
+    expect(v.anchors(0)?.eyes.z ?? NaN).toBeLessThan(AT.z);
+    const moved = { x: AT.x + 2, z: AT.z };
+    v.update([mummy('patrol', { facing: 'north' })], frame(10_500, moved));
+    expect(v.anchors(0)?.head.x ?? NaN).toBeCloseTo(moved.x, 1);
+    // Dead (crumbling, still drawn): no anchors, so no pop or marker.
+    v.died(0, 10_500);
+    v.update([mummy('patrol', { alive: false })], frame(10_600, moved));
+    expect(v.anchors(0)).toBeNull();
+    // Out of range, gone (mummiesOff) or torn down: none either.
+    expect(v.anchors(1)).toBeNull();
+    v.update([mummy('patrol')], frame(20_000));
+    expect(v.anchors(0)).not.toBeNull();
+    v.update([], frame(20_000));
+    expect(v.anchors(0)).toBeNull();
+    v.update([mummy('patrol')], frame(20_000));
+    v.teardown();
+    expect(v.anchors(0)).toBeNull();
   });
 
   it('the G overlay rings each live mummy with its contact circle (r 0.8 m), only when shown', () => {
-    const view = createMummiesView({ truth: true });
-    view.build([mummy(0, 'patrol')]);
-    const circle = () => view.group.getObjectByName('mummy_contact_0') as Mesh;
-    view.update([mummy(0, 'patrol')], frame(0));
+    const v = view({ truth: true });
+    v.build([]);
+    const circle = () => v.group.getObjectByName('mummy_contact_0') as Mesh;
+    v.update([mummy('patrol')], frame(0));
     expect(circle().visible).toBe(false);
-    view.showTruth = true;
-    view.update([mummy(0, 'patrol')], frame(0));
+    v.showTruth = true;
+    v.update([mummy('patrol')], frame(0));
     expect(circle().visible).toBe(true);
     circle().updateWorldMatrix(true, false);
     const b = new Box3().setFromObject(circle());
     expect(b.max.x - b.min.x).toBeCloseTo(2 * 2 * BODY_CAPSULE.radius, 2);
     expect((b.min.x + b.max.x) / 2).toBeCloseTo(AT.x, 6);
     expect((b.min.z + b.max.z) / 2).toBeCloseTo(AT.z, 6);
-    view.update([mummy(0, 'patrol', false)], frame(0));
+    v.update([mummy('patrol', { alive: false })], frame(0));
     expect(circle().visible).toBe(false);
-    view.update([], frame(0));
+    v.update([], frame(0));
     expect(circle().visible).toBe(false);
   });
-  it('hands the HUD each drawn mummy’s crown and eyes (map ticket 08: eyes at 1.95 m of 2.1)', () => {
-    const view = createMummiesView();
-    view.build([mummy(0, 'chase')]);
-    expect(view.anchors(0)).toBeNull(); // not drawn yet
-    view.update([mummy(0, 'chase')], frame(0, { x: 4.5, z: 9.25 }));
-    const a = view.anchors(0);
-    expect(a?.head.x).toBeCloseTo(4.5, 9);
-    expect(a?.head.y).toBeCloseTo(2.1, 9);
-    expect(a?.head.z).toBeCloseTo(9.25, 9);
-    expect(a?.eyes).toEqual({ x: a?.head.x, y: expect.closeTo(1.95, 9) as number, z: a?.head.z });
-    expect(view.anchors(1)).toBeNull();
-    // Dead, gone (mummiesOff) or torn down: no anchors.
-    view.update([mummy(0, 'chase', false)], frame(0));
-    expect(view.anchors(0)).toBeNull();
-    view.update([mummy(0, 'chase')], frame(0));
-    view.update([], frame(0));
-    expect(view.anchors(0)).toBeNull();
-    view.update([mummy(0, 'chase')], frame(0));
-    view.teardown();
-    expect(view.anchors(0)).toBeNull();
+
+  it('a full level adds no program key the empty view lacks', () => {
+    const keys = (root: Object3D) => {
+      const out = new Set<string>();
+      root.traverse((o) => {
+        const mesh = o as Mesh;
+        if (!mesh.isMesh || !o.visible) return;
+        const mat = mesh.material as Material;
+        out.add(
+          [
+            mat.type,
+            mat.customProgramCacheKey(),
+            (o as Mesh & { isSkinnedMesh?: boolean }).isSkinnedMesh,
+          ].join('|'),
+        );
+      });
+      return out;
+    };
+    const empty = view({ truth: true });
+    empty.build([]);
+    const before = keys(empty.group);
+    const full = view({ truth: true });
+    warmed(full.group);
+    full.build([]);
+    full.showTruth = true;
+    full.update([mummy('chase')], frame(0));
+    expect([...before]).toEqual(expect.arrayContaining([...keys(full.group)]));
   });
 });

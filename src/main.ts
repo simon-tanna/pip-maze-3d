@@ -26,7 +26,7 @@ import { createFx } from '@render/fx';
 import { createHeroView, HERO_MODEL, heroFrame } from '@render/hero';
 import { createLevelViews } from '@render/level-views';
 import { createLightRig, createPaletteEnvironment } from '@render/lights';
-import { createMummiesView } from '@render/mummies';
+import { createMummiesView, MUMMY_CAPACITY, MUMMY_MODEL } from '@render/mummies';
 import { createPickupsView, PICKUPS_MODEL } from '@render/pickups';
 import { look } from '@render/look';
 import { LIGHT, P, color } from '@render/palette';
@@ -185,16 +185,19 @@ async function boot(shell: Shell): Promise<void> {
     for (const warning of last.warnings) console.warn(`[run] ${warning}`);
     lastLevel = last.lastLevel;
   }
-  const [kit, bladeKit, flameKit, spikeKit, pip, gold, props, vinesKit] = await Promise.all([
-    loadGltf(CHAMBER_KIT),
-    loadGltf(BLADE_MODEL),
-    loadGltf(FLAME_MODEL),
-    loadGltf(SPIKE_MODEL),
-    loadCharacter(HERO_MODEL),
-    loadGltf(PICKUPS_MODEL),
-    loadGltf(DECOR_MODEL),
-    loadGltf(VINES_MODEL),
-  ]);
+  const [kit, bladeKit, flameKit, spikeKit, pip, gold, props, vinesKit, mummyBodies] =
+    await Promise.all([
+      loadGltf(CHAMBER_KIT),
+      loadGltf(BLADE_MODEL),
+      loadGltf(FLAME_MODEL),
+      loadGltf(SPIKE_MODEL),
+      loadCharacter(HERO_MODEL),
+      loadGltf(PICKUPS_MODEL),
+      loadGltf(DECOR_MODEL),
+      loadGltf(VINES_MODEL),
+      // One skinned instance per mummy slot, each with its own skeleton and mixer.
+      Promise.all(Array.from({ length: MUMMY_CAPACITY }, () => loadCharacter(MUMMY_MODEL))),
+    ]);
   screens.hide(); // the iris stays shut until the first chamber is built
 
   const session = createSession();
@@ -231,9 +234,13 @@ async function boot(shell: Shell): Promise<void> {
     reducedMotion: () => reducedMotion.matches,
   });
   scene.add(spikes.group);
-  const mummies = createMummiesView({ truth: import.meta.env.DEV });
+  const mummies = createMummiesView(mummyBodies, { truth: import.meta.env.DEV });
   scene.add(mummies.group);
-  sim.on('mummyDied', (e) => mummies.died(e.index, e.atMs));
+  sim.on('mummyState', (e) => mummies.stateChanged(e.index, e.state, e.atMs));
+  sim.on('mummyDied', (e) => {
+    mummies.died(e.index, e.atMs);
+    fx.mummyDust(e.position, sim.timeAt(0)); // the crumble's dust, on the FX clock
+  });
   const cameraRig = createCameraRig(camera);
 
   const hud = createHud({
@@ -347,6 +354,7 @@ async function boot(shell: Shell): Promise<void> {
     mummies.update(sim.mummies(), {
       levelMs: sim.levelAt(alpha),
       position: (index) => sim.mummyPosition(index, alpha),
+      hero: h.position,
     });
     fx.update(timeMs);
     for (const f of devFrame) f();

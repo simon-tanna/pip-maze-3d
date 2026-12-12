@@ -267,9 +267,9 @@ export function addRim(material: MeshStandardMaterial, rim: RimUniforms): void {
 /**
  * A soft radial falloff, `(1 − r)^falloff` (alpha in the green channel, which `alphaMap`
  * reads), linearly filtered and mipmapped so the gradient never stair-steps. `paint`
- * rewrites it in place when `look.hero.blobFalloff` changes.
+ * rewrites it in place when the falloff changes (`look.hero.blobFalloff`; the mummy's too).
  */
-function blobTexture(size = 64) {
+export function blobTexture(falloff: number, size = 64) {
   const data = new Uint8Array(size * size * 4);
   const texture = new DataTexture(data, size, size);
   texture.magFilter = LinearFilter;
@@ -289,7 +289,7 @@ function blobTexture(size = 64) {
     }
     texture.needsUpdate = true;
   };
-  paint(look.hero.blobFalloff);
+  paint(falloff);
   return { texture, paint };
 }
 
@@ -326,7 +326,7 @@ export function createHeroView(character: Character, opts: HeroViewOptions = {})
     materials.push(own);
   });
 
-  const blobAlpha = blobTexture();
+  const blobAlpha = blobTexture(look.hero.blobFalloff);
   const blob = new Mesh(
     new PlaneGeometry(1, 1),
     new MeshBasicMaterial({
