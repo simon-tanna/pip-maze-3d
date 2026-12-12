@@ -13,7 +13,7 @@ Spec: [Milestone 2, spikes, dual keys and the first mummy](../spec.md)
 
 **Blocked by:** 08, 09
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Unit tests: each death path; a mummy dies on a go-live during the hero's dying window; a chest landing on the same tick as mummy contact resolves as death
 - [x] Unit tests: the ADR 0005 head-on swap is caught; neighbours never touch; grace blocks contact; a mummy kill records the mummy's mid-step `from`
@@ -47,3 +47,4 @@ Spec: [Milestone 2, spikes, dual keys and the first mummy](../spec.md)
   So with this hero, blades barely thin level 4's mummy. Mummies die more often on whole-tile hazards: one goes live under them, or they walk onto a live goal tile.
 
   No existing test expectations changed. `pnpm check`: 641 unit tests pass after the last merge. `test:e2e` through the lock, run after the first merge of `main`: 64 passed, 6 skipped. The second merge brought only ticket 14's wall spike look (render, GLB, captures), nothing the sim depends on, so I didn't rerun e2e after it. The existing level-4 e2e walks run under `hazardsOff`, so the mummy, now live but not yet drawn, doesn't affect them.
+- 2026-12-12: Resolved. Merged into `main` (28d006a). On `main`: `pnpm check` (641 unit tests, 1 skipped) and `pnpm test:e2e` (64/72 passed, 8 skipped) pass.
