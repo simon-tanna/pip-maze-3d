@@ -10,7 +10,7 @@ Spec: [Milestone 2, spikes, dual keys and the first mummy](../spec.md)
 
 **Blocked by:** 13
 
-**Status:** ready-for-agent
+**Status:** ready-for-human (agent-complete; awaiting the human sign-off)
 
 - [x] The GLB check covers the wall nodes
 - [x] Wall spikes read in east–west and north–south corridors (captures of both)
@@ -41,3 +41,4 @@ Spec: [Milestone 2, spikes, dual keys and the first mummy](../spec.md)
     - `wall-spikes-kill.spec.ts`: one comment now says slot frames.
   - **Not done:** deleting `prototype/spike-in-3d`. The agent's permission classifier refused `git branch -D`, so the merger or the human must delete it.
   - **Results** after merging `main`: unit 622 passed; e2e 64 passed, 8 skipped; `pnpm assets:test` passes.
+- 2026-12-12: Merged into `main` (7cb00a3). On `main`: `pnpm check` (622 unit tests), `pnpm test:e2e` (64/72 passed, 8 skipped; 2 `death-fx` specs failed under load, likely a Vite reload from a concurrent `pnpm assets:test`, and passed in isolation) and `pnpm assets:test` pass. `prototype/spike-in-3d` no longer exists.
