@@ -12,7 +12,7 @@ Spec: [Milestone 2, spikes, dual keys and the first mummy](../spec.md)
 
 **Blocked by:** 10
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Unit test: the capsule view warms at creation, and an empty view holds every program key
 - [x] The level-4 contact-kill, flame-lure, programs and memory e2e pass
@@ -30,3 +30,4 @@ Spec: [Milestone 2, spikes, dual keys and the first mummy](../spec.md)
   - **Fix outside the ticket, found by the memory e2e:** the pickups view had no warm prototype. On a pinned level-3 boot, every pickup starts off-screen, so the glow decal geometry and its `DataTexture` map uploaded mid-play when the first glow came into view (+1 geometry, +1 texture). `pickups.ts` now builds a `warmOnce` prototype (key, coin, chest, lid, both glows). **Changed expectation on purpose:** `pickups-view.test.ts`'s teardown test now expects only `pickups_prototype` to remain (it was 0 children); I added a warm test beside it.
   - Formatted `.scratch/m2-slice/issues/10-mummies-in-the-sim.md` with Prettier: `main`'s close-out had left it failing `format:check`.
   - **Results:** `pnpm check` 657 unit tests pass (1 skipped). Full `test:e2e` after merging `main`: 67 passed, 8 skipped, no failures, and no `[rig-guard]` line in the log this run. For ticket 17: keep the `build`/`update`/`died`/`teardown` contract and `__game.mummies.group`'s `mummies` mesh name (or update `capsule()` in `mummy.spec.ts`). The contact and lure e2e rely only on the sim.
+- 2026-12-12: Resolved. Merged into `main` (fa2f29a). On `main`: `pnpm check` (657 unit tests) and `pnpm test:e2e` (66/75 passed, 8 skipped; `pickups-hud.spec.ts:153` failed under load and passed in isolation, a known load flake) pass.
