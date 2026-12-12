@@ -11,12 +11,12 @@ Spec: [Milestone 2, spikes, dual keys and the first mummy](../spec.md)
 
 **Blocked by:** 11
 
-**Status:** ready-for-human (agent-complete; awaiting the human sign-off)
+**Status:** resolved
 
 - [x] Unit tests: from behind, the knockback goes away from the mummy; coincident centres fall back to opposite-facing; the program key is unchanged
 - [x] E2e on level 4: a contact kill shows the `CURSE` flash
 - [x] `pnpm check` and `pnpm test:e2e` pass
-- [ ] Human sign-off on `curseFlash`
+- [x] Human sign-off on `curseFlash`
 
 ## Comments
 
@@ -24,3 +24,4 @@ Spec: [Milestone 2, spikes, dual keys and the first mummy](../spec.md)
   - **Tests:** new `tests/unit/hero-mummy-death.test.ts` (11): `knockback` per cause (hazard opposite-facing; a mummy from behind and off-axis pushes away; offsets 0 / 0.01 / 0.049 fall back, 0.051 doesn't); the drawn hero's position after `knockbackMs` for each; `CURSE` vs `CREAM` flash, strength and the live `flashColor` uniform; the reduced-motion gate is shared; the program key, `material.version` and the patched fragment source are identical across a `CREAM` and a `CURSE` flash; `heroFrame` reads the cause. **E2e:** `mummy.spec.ts`'s level-4 contact test now checks the frame after the kill shows `{ flashColor: 'CURSE', flash: 1.6 }` (and the existing programs-at-baseline check after the death still holds). **Changed expectation on purpose:** `hero-death.test.ts`'s "no death yet" `fx()` now includes `flashColor: 'CREAM'`.
   - **Results:** `pnpm check` 668 unit tests pass (1 skipped); one full run had a single unrelated unit failure under machine load that didn't reproduce in 4 reruns. Full `test:e2e` through the lock after merging `main`: 67 passed, 8 skipped. The log's `[rig-guard] programs 33→34` line fires only as `post-identity.spec.ts` (gpu) starts, as noted on ticket 09. Not done: the human sign-off on `curseFlash`.
 - 2026-12-12: Merged into `main` (2e290ca). On `main`: `pnpm check` (668 unit tests) and `pnpm test:e2e` (67/75 passed, 8 skipped) pass.
+- 2026-12-12: Human sign-off given by the user on the curse flash (`look.hero.curseFlash` 1.6). Resolved.

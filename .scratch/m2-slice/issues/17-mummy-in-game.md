@@ -12,7 +12,7 @@ Spec: [Milestone 2, spikes, dual keys and the first mummy](../spec.md)
 
 **Blocked by:** 11, 16
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Unit tests: clip time against step progress; shortest-arc facing and the alert turn; eye intensity per state over time; crumble timing, which pauses with sim time
 - [x] 11's programs and memory e2e pass with the real model
@@ -30,3 +30,4 @@ Spec: [Milestone 2, spikes, dual keys and the first mummy](../spec.md)
   - **Tests:** `mummies-view.test.ts` was rewritten for the model (26 tests): gait halves and continuity, planted stands, the idle threshold, drawn-position progress, alert/search clip time, the crossfade, shortest-arc and alert turns, eye glow per state plus only CURSE emissive, crumble timing that pauses and replays, warm and hide, mummiesOff, anchors (alive only, follow facing and position, null when dead, gone or torn down), the G circle and program keys. `fx.test.ts` +2 (mummy dust). **Changed expectations on purpose:** `look.test.ts`'s preset pin includes the four new keys; ticket 12's capsule anchors test (eyes 0.15 m under the crown) is replaced by the model's; `mummy.spec.ts`'s `capsule()` helper now reads `mummy_0` / `mummy_body` (count = shown, `scaleY` = body squash), and the contact test also checks the patrol eye glow (1.85), the clip and the skeleton eyes.
   - **Results:** `pnpm check` 694 unit tests pass (1 skipped) after the merge. Full `test:e2e` through the lock after the merge: 68 passed, 8 skipped, 0 failed, including 11's programs and memory e2e with the real model. The log has two `[rig-guard] programs 32 → 33` lines, both from `post-identity.spec.ts` building the legacy M1 chain on level 0 (`__game.legacyPost`), not from the mummy.
   - Not done: no visual look-dev pass in a real browser. The human should judge the gait, the fades and the blob in play (ticket 18 / 20).
+- 2026-12-12: Resolved. Merged into `main` (f76b770). On `main`: `pnpm check` (694 unit tests) and `pnpm test:e2e` (68/76 passed, 8 skipped) pass.
