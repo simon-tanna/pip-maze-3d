@@ -15,6 +15,9 @@
  * - `truth` adds the dev ground-truth overlay (`G`): each live mummy's contact circle, the
  *   0.8 m within which a hero's centre dies (ADR 0005, `bodiesTouch`), in the truth slab's
  *   material, so it adds no program.
+ * - `anchors(index)` hands the HUD (ticket 12's pops and edge markers) the crown and the
+ *   eyes of each live mummy as last drawn. The capsule's eyes sit `EYE_DROP` under the
+ *   crown (map ticket 08: 1.95 m on the 2.1 m figure); ticket 17's model supplies its own.
  * - A one-time warm prototype (`warm.ts`) holds every program from view creation. The
  *   geometry and material are module-scoped and shared, never disposed.
  *
@@ -63,6 +66,9 @@ const RING = new RingGeometry(CONTACT - 0.05, CONTACT, 48)
   .rotateX(-Math.PI / 2)
   .translate(0, 0.03, 0);
 
+/** The eyes' drop below the crown, m (map ticket 08: eyes at 1.95 m on a 2.1 m mummy). */
+const EYE_DROP = 0.15;
+
 const STATE_COLOUR: Readonly<Record<MummyState, Color>> = {
   patrol: color('LINEN'),
   return: color('LINEN_DARK'),
@@ -78,6 +84,18 @@ export interface MummyFrame {
   position(index: number): WorldXZ;
 }
 
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** A mummy's crown and eyes in world m, as drawn. */
+export interface MummyAnchors {
+  head: Vec3;
+  eyes: Vec3;
+}
+
 export interface MummiesView {
   readonly group: Group;
   /** The dev overlay is on (no-op without the `truth` option). */
@@ -88,6 +106,8 @@ export interface MummiesView {
   update(mummies: readonly MummyNow[], frame: MummyFrame): void;
   /** Mummy `index` died at level time `atMs` (`mummyDied`): its crumble starts there. */
   died(index: number, atMs: number): void;
+  /** Live mummy `index`'s crown and eyes as last drawn; null when it isn't drawn alive. */
+  anchors(index: number): MummyAnchors | null;
   /** Drop this level's mummies. Geometry and material are shared: nothing is disposed. */
   teardown(): void;
 }
@@ -140,6 +160,21 @@ export function createMummiesView(opts: MummiesViewOptions = {}): MummiesView {
   let diedAt = new Map<number, number>();
   const m = new Matrix4();
   const hidden = new Matrix4().makeScale(0, 0, 0);
+  /** Each live mummy's anchors as last drawn, by index (reused objects). */
+  const anchors = new Map<number, MummyAnchors>();
+  const drawn = new Set<number>();
+  const anchor = (index: number, x: number, z: number, height: number) => {
+    let a = anchors.get(index);
+    if (!a) {
+      a = { head: { x: 0, y: 0, z: 0 }, eyes: { x: 0, y: 0, z: 0 } };
+      anchors.set(index, a);
+    }
+    a.head.x = a.eyes.x = x;
+    a.head.z = a.eyes.z = z;
+    a.head.y = height;
+    a.eyes.y = height - EYE_DROP;
+    drawn.add(index);
+  };
 
   return {
     group,
@@ -152,6 +187,7 @@ export function createMummiesView(opts: MummiesViewOptions = {}): MummiesView {
       const tall = height / BUILT_HEIGHT;
       MATERIAL.roughness = look.mummy.roughness;
       const n = Math.min(mummies.length, MUMMY_CAPACITY);
+      drawn.clear();
       for (let i = 0; i < n; i++) {
         const now = mummies[i];
         if (!now) continue;
@@ -163,6 +199,7 @@ export function createMummiesView(opts: MummiesViewOptions = {}): MummiesView {
         }
         capsules.setColorAt(i, STATE_COLOUR[now.state]);
         if (now.alive) {
+          anchor(now.index, x, z, height);
           capsules.setMatrixAt(i, m.makeScale(1, tall, 1).setPosition(x, 0, z));
           continue;
         }
@@ -187,6 +224,9 @@ export function createMummiesView(opts: MummiesViewOptions = {}): MummiesView {
       capsules.instanceMatrix.needsUpdate = true;
       if (capsules.instanceColor) capsules.instanceColor.needsUpdate = true;
     },
+    anchors(index) {
+      return drawn.has(index) ? (anchors.get(index) ?? null) : null;
+    },
     died(index, atMs) {
       diedAt.set(index, atMs);
     },
@@ -194,6 +234,7 @@ export function createMummiesView(opts: MummiesViewOptions = {}): MummiesView {
       capsules.count = 0;
       for (const circle of circles) circle.visible = false;
       diedAt = new Map();
+      drawn.clear();
     },
   };
 }
