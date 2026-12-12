@@ -23,7 +23,8 @@
  * - **Crumble.** From the kill time (`died`): squash to `crumbleSquash`, sink `crumbleSink`
  *   and the eyes go out over `crumbleMs` (`crumbleAt`), then it hides. The dust is `fx`'s
  *   (`mummyDust`, wired in `main.ts`).
- * - `head(i)` / `eyes(i)`: world positions read off the skeleton (ticket 12's pops).
+ * - `anchors(i)`: the crown and eye world positions, read off the skeleton, for ticket 12's
+ *   pops and edge markers.
  * - `truth` adds the dev ground-truth overlay (`G`): each live mummy's contact circle, the
  *   0.8 m within which a hero's centre dies (ADR 0005, `bodiesTouch`), in the truth slab's
  *   material, so it adds no program.
@@ -208,6 +209,11 @@ export interface Point3 {
   z: number;
 }
 
+export interface MummyAnchors {
+  head: Point3;
+  eyes: Point3;
+}
+
 /** One slot's pose as drawn, for tests and the dev `__game` handle. */
 export interface MummyPose {
   clip: MummyClip;
@@ -233,10 +239,12 @@ export interface MummiesView {
   died(index: number, atMs: number): void;
   /** Drop this level's mummies. Nothing is disposed. */
   teardown(): void;
-  /** Mummy `index`'s crown (top of the skull) in world space, or null when not drawn. */
-  head(index: number): Point3 | null;
-  /** The midpoint of mummy `index`'s eyes in world space, or null when not drawn. */
-  eyes(index: number): Point3 | null;
+  /**
+   * Mummy `index`'s crown (top of the skull) and the midpoint of its eyes in world space,
+   * read off the skeleton (ticket 12's pops and edge markers); null unless it was drawn
+   * alive on the last update.
+   */
+  anchors(index: number): MummyAnchors | null;
   /** Slot `index`'s pose on the last update. */
   pose(index: number): MummyPose | null;
 }
@@ -305,6 +313,8 @@ interface Slot {
   warming: boolean;
   /** Drawn on the last update. */
   shown: boolean;
+  /** Drawn alive on the last update (it has anchors). */
+  anchored: boolean;
   // Per level:
   state: MummyState | null;
   enteredAt: number;
@@ -420,6 +430,7 @@ function newSlot(character: Character, i: number, blobMap: MeshBasicMaterial['al
     eyeLocal,
     warming: true,
     shown: false,
+    anchored: false,
     state: null,
     enteredAt: 0,
     standSince: -Infinity,
@@ -466,6 +477,7 @@ function resetSlot(s: Slot): void {
   s.switchAt = -Infinity;
   s.turn = null;
   s.shown = false;
+  s.anchored = false;
   s.holder.visible = s.warming;
   if (s.warming) s.holder.scale.setScalar(0);
 }
@@ -513,6 +525,7 @@ export function createMummiesView(
 
   const hideSlot = (s: Slot) => {
     s.shown = false;
+    s.anchored = false;
     s.pose.visible = false;
     s.holder.visible = s.warming;
     if (s.warming) s.holder.scale.setScalar(0);
@@ -623,16 +636,14 @@ export function createMummiesView(
     s.body.position.y = -crumble.sink;
     s.body.scale.set(1, crumble.squash, 1);
     s.shown = crumble.visible;
+    s.anchored = crumble.visible && now.alive;
     s.holder.visible = crumble.visible || s.warming;
     if (!crumble.visible && s.warming) s.holder.scale.setScalar(0);
     s.pose = { clip, weights, times, yaw, eyeGlow: glow, visible: crumble.visible };
   };
 
-  const worldPoint = (index: number, local: (s: Slot) => Vector3): Point3 | null => {
-    const s = slots[index];
-    if (!s?.shown) return null;
-    s.headBone.updateWorldMatrix(true, false);
-    const p = s.headBone.localToWorld(scratch.copy(local(s)));
+  const worldPoint = (s: Slot, local: Vector3): Point3 => {
+    const p = s.headBone.localToWorld(scratch.copy(local));
     return { x: p.x, y: p.y, z: p.z };
   };
 
@@ -675,8 +686,12 @@ export function createMummiesView(
       diedAt = new Map();
       entered = new Map();
     },
-    head: (index) => worldPoint(index, (s) => s.crownLocal),
-    eyes: (index) => worldPoint(index, (s) => s.eyeLocal),
+    anchors(index) {
+      const s = slots[index];
+      if (!s?.anchored) return null;
+      s.headBone.updateWorldMatrix(true, false);
+      return { head: worldPoint(s, s.crownLocal), eyes: worldPoint(s, s.eyeLocal) };
+    },
     pose(index) {
       const s = slots[index];
       if (!s) return null;

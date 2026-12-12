@@ -412,17 +412,17 @@ describe('mummies view: the model in the level', () => {
     v.update([mummy('patrol')], frame(0));
     v.update([], frame(0));
     expect(slot(v.group).visible).toBe(false);
-    expect(v.head(0)).toBeNull();
+    expect(v.anchors(0)).toBeNull();
   });
 
   it('reads the head and eyes off the skeleton, following the body', () => {
     const v = view();
     v.build([]);
-    expect(v.eyes(0)).toBeNull(); // not drawn yet
+    expect(v.anchors(0)).toBeNull(); // not drawn yet
     v.update([mummy('patrol', { facing: 'south' })], frame(0));
-    const eyes = v.eyes(0);
-    const head = v.head(0);
-    if (!eyes || !head) throw new Error('no anchors');
+    const a = v.anchors(0);
+    if (!a) throw new Error('no anchors');
+    const { eyes, head } = a;
     expect(eyes.x).toBeCloseTo(AT.x, 1);
     expect(eyes.z).toBeGreaterThan(AT.z); // facing south (+z): the face is ahead
     expect(eyes.y).toBeGreaterThan(1.7);
@@ -431,10 +431,14 @@ describe('mummies view: the model in the level', () => {
     // Facing north, the face is on the other side.
     v.update([mummy('patrol', { facing: 'north' })], frame(10_000));
     v.update([mummy('patrol', { facing: 'north' })], frame(10_000 + look.mummy.turnMs));
-    expect(v.eyes(0)?.z ?? NaN).toBeLessThan(AT.z);
+    expect(v.anchors(0)?.eyes.z ?? NaN).toBeLessThan(AT.z);
     const moved = { x: AT.x + 2, z: AT.z };
     v.update([mummy('patrol', { facing: 'north' })], frame(10_500, moved));
-    expect(v.head(0)?.x ?? NaN).toBeCloseTo(moved.x, 1);
+    expect(v.anchors(0)?.head.x ?? NaN).toBeCloseTo(moved.x, 1);
+    // Dead (crumbling, still drawn): no anchors, so no pop or marker.
+    v.died(0, 10_500);
+    v.update([mummy('patrol', { alive: false })], frame(10_600, moved));
+    expect(v.anchors(0)).toBeNull();
   });
 
   it('the G overlay rings each live mummy with its contact circle (r 0.8 m), only when shown', () => {

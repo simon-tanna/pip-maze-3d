@@ -75,7 +75,7 @@ interface Win extends DevGameWindow {
     guard: { baseline: { programs: number } | null; violations: unknown[] };
     level: Level | null;
     mummies: {
-      eyes(index: number): { x: number; y: number; z: number } | null;
+      anchors(index: number): { eyes: { y: number } } | null;
       pose(index: number): { clip: string; eyeGlow: number } | null;
       group: {
         getObjectByName(name: string): ObjectLike | undefined;
@@ -189,7 +189,7 @@ test('a level-4 mummy kills the hero on contact (cause mummy), and the programs 
   // read off the skeleton for the pops.
   const patrol = await page.evaluate(() => {
     const m = (window as unknown as Win).__game.mummies;
-    return { pose: m.pose(0), eyes: m.eyes(0) };
+    return { pose: m.pose(0), eyes: m.anchors(0)?.eyes };
   });
   expect(patrol.pose?.eyeGlow).toBeCloseTo(1.85, 6);
   expect(['idle', 'walk']).toContain(patrol.pose?.clip);
