@@ -51,10 +51,6 @@ export type FxKind = 'dust' | 'puff' | 'sparkle';
 /** Particles per pool: well above the largest overlap of bursts in play. */
 export const FX_CAPACITY = { normal: 160, additive: 96 } as const;
 
-/** Wall spike dust starts this far above the top cone's top, and this far in from the face, m. */
-const WALL_DUST_ABOVE = 0.1;
-const WALL_DUST_INSET = 0.06;
-
 /** Salt for the FX RNG, so it never repeats the generator's or the coin phases' stream. */
 const FX_SALT = 0xf0_0d_f1_e5;
 
@@ -386,7 +382,7 @@ export function createFx(opts: FxOptions): Fx {
         const z = nz !== 0 ? nz * (half - inset) : along;
         const el = (range(f.dustElevationMin, f.dustElevationMax) * Math.PI) / 180;
         const speed = range(f.dustSpeedMin, f.dustSpeedMax);
-        const swirl = range(-0.5, 0.5); // off the normal, along the edge
+        const swirl = range(-f.floorDustSwirl, f.floorDustSwirl); // off the normal, along the edge
         spikeMote(atMs, at.x + x, f.dustY, at.z + z, {
           vx: speed * Math.cos(el) * (nx + (nx === 0 ? swirl : 0)),
           vy: speed * Math.sin(el),
@@ -398,8 +394,8 @@ export function createFx(opts: FxOptions): Fx {
     wallSpikeDust(at, axis, atMs) {
       const f = look.fx;
       const s = look.spike;
-      const y = s.wallHigh + s.wallConeRadius + WALL_DUST_ABOVE;
-      const out = TILE_SIZE / 2 - WALL_DUST_INSET;
+      const y = s.wallHigh + s.wallConeRadius + f.wallDustAbove;
+      const out = TILE_SIZE / 2 - f.wallDustInset;
       for (let n = 0; n < Math.round(s.dustCount); n++) {
         // Alternate slots; d is the unit vector from the tile centre to this one's wall.
         const side = n % 2 === 0 ? -1 : 1;
@@ -408,7 +404,7 @@ export function createFx(opts: FxOptions): Fx {
         const drift = range(f.wallDustDriftMin, f.wallDustDriftMax);
         spikeMote(atMs, at.x + dx * out + dz * along, y, at.z + dz * out + dx * along, {
           vx: -dx * drift,
-          vy: range(-0.1, 0.1),
+          vy: range(-f.wallDustRise, f.wallDustRise),
           vz: -dz * drift,
           gravity: f.wallDustGravity,
         });
@@ -420,7 +416,7 @@ export function createFx(opts: FxOptions): Fx {
       for (let n = 0; n < Math.round(m.dustCount); n++) {
         // From inside the body, up to its waist, rising and drifting outward.
         const az = rng() * Math.PI * 2;
-        const r = range(0, BODY_CAPSULE.radius * 0.75);
+        const r = range(0, BODY_CAPSULE.radius * m.dustRadius);
         const el = (range(f.dustElevationMin, f.dustElevationMax) * Math.PI) / 180;
         const speed = range(f.dustSpeedMin, f.dustSpeedMax);
         const tint = linenColours[rng() < f.dustSandShare ? 0 : 1] ?? gold;

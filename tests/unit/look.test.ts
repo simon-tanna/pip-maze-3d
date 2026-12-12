@@ -125,6 +125,7 @@ describe('look', () => {
       dustSize: 0.15,
       dustLifeMs: 700,
       // Ticket 17's implementation values, outside the prototype's preset.
+      dustRadius: 0.75,
       fadeMs: 100,
       blobRadius: 0.5,
       blobOpacity: 0.55,
