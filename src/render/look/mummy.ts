@@ -2,7 +2,7 @@ import { section } from './registry';
 
 /**
  * Mummies (M2): the mummy look prototype's preset (map ticket 10, tuned live by the human),
- * as recorded. The greybox capsule (ticket 11) reads `height` and the crumble; the real
+ * as recorded. The greybox capsule (ticket 11) read `height` and the crumble; the real
  * model (tickets 16–18) reads the rest, and ticket 12's pops read the `pop*` values. Every
  * curve runs on sim time; the ms here are feel.
  */
@@ -78,6 +78,15 @@ export const mummy = section(
     dustCount: 14,
     dustSize: 0.15,
     dustLifeMs: 700,
+    /**
+     * Not in the prototype's preset (M2 ticket 17, the skinned model): the crossfade between
+     * clips on a state change (never inside a step's stand), and the `INK` blob shadow under
+     * the feet (radius m, opacity, falloff), Pip's values with a wider footprint.
+     */
+    fadeMs: 100,
+    blobRadius: 0.5,
+    blobOpacity: 0.55,
+    blobFalloff: 1.5,
   },
   {
     height: [1.4, 2.4, 0.01],
@@ -132,5 +141,9 @@ export const mummy = section(
     dustCount: [0, 40, 1],
     dustSize: [0.05, 0.5, 0.01],
     dustLifeMs: [200, 2000, 10],
+    fadeMs: [0, 300, 5],
+    blobRadius: [0.1, 1, 0.01],
+    blobOpacity: [0, 1, 0.01],
+    blobFalloff: [0.5, 4, 0.1],
   },
 );

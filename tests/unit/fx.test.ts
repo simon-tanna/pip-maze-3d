@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AdditiveBlending } from 'three';
-import type { Mesh, ShaderMaterial } from 'three';
+import type { Color, Mesh, ShaderMaterial } from 'three';
 import { tileToWorld } from '@core/grid';
 import { createSession, createSim, DEATH_TIMING } from '@game/sim';
 import type { Sim } from '@game/sim';
@@ -8,6 +8,7 @@ import { createGameState } from '@game/state';
 import { createFx, FX_CAPACITY } from '@render/fx';
 import type { FxParticle } from '@render/fx';
 import { look } from '@render/look';
+import { color } from '@render/palette';
 
 // Start (1,1); coin (2,1), key (3,1), chest (5,1); a flame at (4,1), live from 1500 ms.
 const MAP = [
@@ -322,5 +323,46 @@ describe('fx: a wall spike’s telegraph dust (M2 ticket 14)', () => {
 
   it('holds four floor and four wall spikes’ dust at once beside the hero’s', () => {
     expect(FX_CAPACITY.normal).toBeGreaterThanOrEqual(8 * look.spike.dustCount + 6);
+  });
+});
+
+describe('fx: a mummy’s crumble dust (M2 ticket 17)', () => {
+  it('sends up dustCount motes of the preset’s size and life, rising off the body', () => {
+    const fx = createFx({ reducedMotion: () => false });
+    fx.build(5);
+    const m = look.mummy;
+    expect([m.dustCount, m.dustSize, m.dustLifeMs]).toEqual([14, 0.15, 700]);
+    const at = { x: 31, z: 3 };
+    fx.mummyDust(at, 2000);
+    fx.update(2000);
+    const born = fx.particles();
+    expect(born).toHaveLength(14);
+    for (const p of born) {
+      expect(p.kind).toBe('dust');
+      expect(p.size).toBeCloseTo(m.dustSize * look.fx.dustScaleFrom, 6);
+      expect(Math.hypot(p.x - at.x, p.z - at.z)).toBeLessThan(0.4);
+    }
+    const meanY = (ps: FxParticle[]) => ps.reduce((a, p) => a + p.y, 0) / ps.length;
+    const startY = meanY(born);
+    fx.update(2000 + m.dustLifeMs / 2);
+    expect(meanY(fx.particles())).toBeGreaterThan(startY);
+    fx.update(2000 + m.dustLifeMs);
+    expect(fx.particles()).toHaveLength(0);
+  });
+
+  it('tints them LINEN and BONE', () => {
+    const fx = createFx({ reducedMotion: () => false });
+    fx.build(5);
+    fx.mummyDust({ x: 0, z: 0 }, 0);
+    fx.update(0);
+    const mesh = fx.group.getObjectByName('fx_normal') as Mesh;
+    const tint = mesh.geometry.getAttribute('fxColor');
+    const key = (r: number, g: number, b: number) => [r, g, b].map((v) => v.toFixed(5)).join();
+    const of = (c: Color) => key(c.r, c.g, c.b);
+    const allowed = new Set([of(color('LINEN')), of(color('BONE'))]);
+    const tints = new Set<string>();
+    for (let i = 0; i < 14; i++) tints.add(key(tint.getX(i), tint.getY(i), tint.getZ(i)));
+    for (const t of tints) expect(allowed.has(t)).toBe(true);
+    expect(tints.size).toBe(2);
   });
 });

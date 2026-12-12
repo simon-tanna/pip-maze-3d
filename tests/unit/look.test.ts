@@ -124,6 +124,11 @@ describe('look', () => {
       dustCount: 14,
       dustSize: 0.15,
       dustLifeMs: 700,
+      // Ticket 17's implementation values, outside the prototype's preset.
+      fadeMs: 100,
+      blobRadius: 0.5,
+      blobOpacity: 0.55,
+      blobFalloff: 1.5,
     });
   });
 
