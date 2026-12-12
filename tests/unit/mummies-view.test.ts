@@ -439,6 +439,15 @@ describe('mummies view: the model in the level', () => {
     v.died(0, 10_500);
     v.update([mummy('patrol', { alive: false })], frame(10_600, moved));
     expect(v.anchors(0)).toBeNull();
+    // Out of range, gone (mummiesOff) or torn down: none either.
+    expect(v.anchors(1)).toBeNull();
+    v.update([mummy('patrol')], frame(20_000));
+    expect(v.anchors(0)).not.toBeNull();
+    v.update([], frame(20_000));
+    expect(v.anchors(0)).toBeNull();
+    v.update([mummy('patrol')], frame(20_000));
+    v.teardown();
+    expect(v.anchors(0)).toBeNull();
   });
 
   it('the G overlay rings each live mummy with its contact circle (r 0.8 m), only when shown', () => {

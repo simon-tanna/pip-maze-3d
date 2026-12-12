@@ -7,7 +7,8 @@
  * to the flame at (15,5). So:
  *
  * - **Contact:** the hero walks (hazards off) to (13,1), in sight of the patrol, and hazards
- *   come back on. The mummy spots it, chases, and the contact kills (`cause.kind` mummy).
+ *   come back on. The mummy spots it, chases, and the contact kills (`cause.kind` mummy),
+ *   flashing Pip `CURSE` (ticket 19).
  * - **Flame lure:** the hero (hazards off throughout, so it never dies) shows itself at
  *   (13,1), waits for the chase, backs down column 13 to (13,5), waits for the mummy to come
  *   down the column after it, then steps east onto the flame at (15,5). The mummy follows it
@@ -74,6 +75,7 @@ interface Win extends DevGameWindow {
     };
     guard: { baseline: { programs: number } | null; violations: unknown[] };
     level: Level | null;
+    heroView: { fx(): { flash: number; flashColor: string; knockback: number } };
     mummies: {
       anchors(index: number): { eyes: { y: number } } | null;
       pose(index: number): { clip: string; eyeGlow: number } | null;
@@ -214,6 +216,11 @@ test('a level-4 mummy kills the hero on contact (cause mummy), and the programs 
   const log = await recorded(page);
   const died = log.filter((e) => e.type === 'died');
   expect(died).toEqual([expect.objectContaining({ cause: 'mummy' })]);
+  // Ticket 19: the frame after the kill (inside the 80 ms hit flash) flashes Pip CURSE.
+  expect(await page.evaluate(() => (window as unknown as Win).__game.heroView.fx())).toMatchObject({
+    flashColor: 'CURSE',
+    flash: 1.6,
+  }); // look.hero.curseFlash
   // The kill records where the mummy was, within the contact distance of the hero's tile.
   const from = died[0]?.from;
   expect(from).toBeDefined();

@@ -23,7 +23,9 @@ export const hero = section(
     /** Death (ticket 15, v2 `hero.die`): CREAM emissive hit flash, ms and strength. */
     hitFlashMs: 80,
     hitFlash: 1.2,
-    /** Knockback opposite the facing, m, over ms (cubic-out); held through the collapse. */
+    /** Death by mummy (M2 ticket 19): the CURSE hit flash's strength (CURSE is darker than CREAM; keep under bloom's 2). */
+    curseFlash: 1.6,
+    /** Knockback opposite the facing (away from a killing mummy), m, over ms (cubic-out); held through the collapse. */
     knockbackM: 0.25,
     knockbackMs: 110,
     /** Collapse to nothing (cubic-in), ending at the sim's `gone`: ms, and the stretch at its end. */
@@ -48,6 +50,7 @@ export const hero = section(
     blobFalloff: [0.5, 4, 0.1],
     hitFlashMs: [0, 300, 5],
     hitFlash: [0, 4, 0.05],
+    curseFlash: [0, 1.99, 0.01],
     knockbackM: [0, 1, 0.01],
     knockbackMs: [0, 270, 5],
     collapseMs: [10, 270, 5],

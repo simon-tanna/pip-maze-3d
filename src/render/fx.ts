@@ -352,10 +352,10 @@ export function createFx(opts: FxOptions): Fx {
       sim.on('respawned', (e) =>
         burst('dust', f().dustRespawn, e.world.x, f().dustY, e.world.z, now()),
       );
-      sim.on('died', () => {
+      sim.on('died', (e) => {
         // Where the hero collapses (the death spot, knocked back), once it is gone.
         const spot = sim.heroPosition(0);
-        const push = knockback(sim.heroFacing(), look.hero.knockbackM);
+        const push = knockback(spot, sim.heroFacing(), e.cause, look.hero.knockbackM);
         const at = (sim.heroDiedAt() ?? now()) + DEATH_TIMING.gone;
         burst('puff', f().puffDeath, spot.x + push.x, f().puffHeight, spot.z + push.z, at);
       });

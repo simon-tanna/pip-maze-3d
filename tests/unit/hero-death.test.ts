@@ -171,6 +171,7 @@ describe('hero view: the death sequence follows the simulation timers', () => {
     hero.update(after(0, { diedAtMs: null, fallen: false }));
     expect(hero.fx()).toEqual({
       flash: 0,
+      flashColor: 'CREAM',
       knockback: 0,
       scale: { x: 1, y: 1 },
       visible: true,

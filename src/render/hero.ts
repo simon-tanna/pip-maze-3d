@@ -21,6 +21,10 @@
  *   respawn pop from `gone`. Through grace the hero's meshes (never a node with a light
  *   under it) toggle every `flickerMs`; under reduced motion the rim holds at `graceRim`
  *   instead. The pose is a function of sim time alone, so it freezes, pauses and replays.
+ * - Death by mummy (M2 ticket 19, map ticket 09): the view reads the sim's `DeathCause`. A
+ *   mummy kill flashes `CURSE` at `look.hero.curseFlash` instead of `CREAM`, and knocks Pip
+ *   along `hero − from` (away from the mummy), falling back to opposite-facing when the
+ *   centres are within `KNOCKBACK_FALLBACK_M`. The colour is a uniform: no new program.
  */
 import {
   AnimationClip,
@@ -46,7 +50,7 @@ import { STEP_MS } from '@core/step';
 import { clamp01, ease } from '@core/ease';
 import { DIR_DELTA } from '@core/grid-input';
 import { DEATH_TIMING } from '@game/sim';
-import type { Sim } from '@game/sim';
+import type { DeathCause, Sim } from '@game/sim';
 import { look } from './look';
 import { color } from './palette';
 
@@ -88,6 +92,8 @@ export interface HeroFrame {
   fallen: boolean;
   /** Sim time of this level's latest kill (`sim.heroDiedAt()`), ms; null or absent: none. */
   diedAtMs?: number | null;
+  /** What killed the hero (`sim.heroDeathCause()`); null or absent: none, or M1's defaults. */
+  cause?: DeathCause | null;
 }
 
 /** The hero frame at `alpha`, read from the simulation (`main.ts` draws exactly this). */
@@ -99,13 +105,16 @@ export function heroFrame(sim: Sim, alpha: number): HeroFrame {
     moving: sim.heroMoving(),
     fallen: sim.heroFallen(),
     diedAtMs: sim.heroDiedAt(),
+    cause: sim.heroDeathCause(),
   };
 }
 
 /** The death sequence's pose (ticket 15), for tests and the dev `__game` handle. */
 export interface HeroFx {
-  /** CREAM hit-flash emissive (0 outside the flash). */
+  /** Hit-flash emissive strength (0 outside the flash). */
   flash: number;
+  /** The hit flash's colour: `CURSE` for a mummy kill, else `CREAM` (also at rest). */
+  flashColor: FlashColor;
   /** Knockback distance from the death spot, m. */
   knockback: number;
   /** Pip's scale: x is also z (the collapse narrows, the pop grows). */
@@ -116,23 +125,62 @@ export interface HeroFx {
   rim: number;
 }
 
-/** The hero's offset `m` metres opposite `facing` (the knockback direction). */
-export function knockback(facing: Dir, m: number): WorldXZ {
+export type FlashColor = 'CREAM' | 'CURSE';
+
+/**
+ * The hit flash's reduced-motion gate, shared by the `CREAM` and `CURSE` flashes (map ticket
+ * 09: the `CURSE` flash gets no rule of its own). M1 ticket 15 left it open whether reduced
+ * motion drops the flash; until that sign-off it plays, as M1 shipped.
+ */
+export const HIT_FLASH: { readonly underReducedMotion: boolean } = { underReducedMotion: true };
+
+/** Centres closer than this (m): a mummy kill's knockback falls back to opposite-facing. */
+export const KNOCKBACK_FALLBACK_M = 0.05;
+
+/**
+ * The hero's knockback offset, `m` metres from the death spot `hero`. A mummy kill pushes
+ * along `hero − from` (away from the mummy); every other cause, and a mummy whose centre is
+ * within `KNOCKBACK_FALLBACK_M` of the hero's, pushes opposite `facing`.
+ */
+export function knockback(
+  hero: WorldXZ,
+  facing: Dir,
+  cause: DeathCause | null | undefined,
+  m: number,
+): WorldXZ {
+  const from = cause?.kind === 'mummy' ? cause.from : undefined;
+  if (from) {
+    const dx = hero.x - from.x;
+    const dz = hero.z - from.z;
+    const d = Math.hypot(dx, dz);
+    if (d >= KNOCKBACK_FALLBACK_M) return { x: (dx / d) * m, z: (dz / d) * m };
+  }
   const { dCol, dRow } = DIR_DELTA[facing];
   return { x: -dCol * m, z: -dRow * m };
 }
 
 /** The death-sequence pose at `t` ms after the kill (null: no kill this level). */
-function deathPose(t: number | null, fallen: boolean, reduced: boolean, out: HeroFx): HeroFx {
+function deathPose(
+  t: number | null,
+  fallen: boolean,
+  reduced: boolean,
+  cause: DeathCause | null,
+  out: HeroFx,
+): HeroFx {
   const h = look.hero;
   out.flash = 0;
+  out.flashColor = 'CREAM';
   out.knockback = 0;
   out.scale.x = 1;
   out.scale.y = 1;
   out.visible = true;
   out.rim = h.rimStrength;
   if (t === null || t < 0) return out;
-  if (t < h.hitFlashMs) out.flash = h.hitFlash;
+  if (t < h.hitFlashMs && (!reduced || HIT_FLASH.underReducedMotion)) {
+    const cursed = cause?.kind === 'mummy';
+    out.flashColor = cursed ? 'CURSE' : 'CREAM';
+    out.flash = cursed ? h.curseFlash : h.hitFlash;
+  }
   const { gone, graceMs } = DEATH_TIMING;
   if (fallen) {
     out.knockback =
@@ -186,8 +234,10 @@ export interface RimUniforms {
   rimColor: { value: ReturnType<typeof color> };
   rimStrength: { value: number };
   rimPower: { value: number };
-  /** The death hit flash: CREAM emissive over the whole body, not just the rim. */
+  /** The death hit flash's strength: emissive over the whole body, not just the rim. */
   hitFlash: { value: number };
+  /** The death hit flash's colour (`CREAM`, or `CURSE` for a mummy kill): a uniform, no new program. */
+  flashColor: { value: ReturnType<typeof color> };
 }
 
 /**
@@ -200,14 +250,14 @@ export function addRim(material: MeshStandardMaterial, rim: RimUniforms): void {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform vec3 rimColor;\nuniform float rimStrength;\nuniform float rimPower;\nuniform float hitFlash;',
+        '#include <common>\nuniform vec3 rimColor;\nuniform float rimStrength;\nuniform float rimPower;\nuniform float hitFlash;\nuniform vec3 flashColor;',
       )
       .replace(
         '#include <emissivemap_fragment>',
         [
           '#include <emissivemap_fragment>',
           'float rimFresnel = 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) );',
-          'totalEmissiveRadiance += rimColor * ( rimStrength * pow( rimFresnel, rimPower ) + hitFlash );',
+          'totalEmissiveRadiance += rimColor * ( rimStrength * pow( rimFresnel, rimPower ) ) + flashColor * hitFlash;',
         ].join('\n'),
       );
   };
@@ -255,6 +305,11 @@ export function createHeroView(character: Character, opts: HeroViewOptions = {})
     rimStrength: { value: look.hero.rimStrength },
     rimPower: { value: look.hero.rimPower },
     hitFlash: { value: 0 },
+    flashColor: { value: color('CREAM') },
+  };
+  const flashColors: Record<FlashColor, ReturnType<typeof color>> = {
+    CREAM: color('CREAM'),
+    CURSE: color('CURSE'),
   };
   const materials: MeshStandardMaterial[] = [];
   /** What the grace flicker toggles: meshes only, never a node that could hold a light. */
@@ -287,7 +342,14 @@ export function createHeroView(character: Character, opts: HeroViewOptions = {})
   blob.position.y = BLOB_LIFT;
   object.add(blob, pip);
   meshes.push(blob);
-  const fx: HeroFx = { flash: 0, knockback: 0, scale: { x: 1, y: 1 }, visible: true, rim: 0 };
+  const fx: HeroFx = {
+    flash: 0,
+    flashColor: 'CREAM',
+    knockback: 0,
+    scale: { x: 1, y: 1 },
+    visible: true,
+    rim: 0,
+  };
 
   const mixer = new AnimationMixer(pip);
   const action = (name: HeroClip): AnimationAction => {
@@ -320,26 +382,29 @@ export function createHeroView(character: Character, opts: HeroViewOptions = {})
 
   return {
     object,
-    update({ position, facing, timeMs, moving, fallen, diedAtMs = null }) {
+    update({ position, facing, timeMs, moving, fallen, diedAtMs = null, cause = null }) {
       const h = look.hero;
       const pose = deathPose(
         diedAtMs === null ? null : timeMs - diedAtMs,
         fallen,
         reducedMotion(),
+        cause,
         fx,
       );
       for (const m of materials) m.roughness = h.roughness;
       rim.rimStrength.value = pose.rim;
       rim.rimPower.value = h.rimPower;
       rim.hitFlash.value = pose.flash;
+      rim.flashColor.value.copy(flashColors[pose.flashColor]);
       blob.scale.setScalar(2 * h.blobRadius * pose.scale.x); // the footprint follows the pose
       blob.material.opacity = h.blobOpacity;
       blobAlpha.paint(h.blobFalloff);
       pip.scale.set(pose.scale.x, pose.scale.y, pose.scale.x);
       for (const m of meshes) m.visible = pose.visible;
 
-      // Knocked back along the facing it died with (`facing` holds it until `gone`).
-      const push = knockback(facing, pose.knockback);
+      // Knocked back away from a killing mummy, else opposite the facing it died with
+      // (`position` and `facing` hold the death spot and facing until `gone`).
+      const push = knockback(position, facing, cause, pose.knockback);
       object.position.set(position.x + push.x, 0, position.z + push.z);
       if (target === null) {
         turn = { from: facingYaw(facing), delta: 0, startMs: timeMs }; // first frame: no turn
