@@ -209,14 +209,31 @@ describe('pickups view', () => {
     expect(v.shake(50)).toEqual({ x: 0, y: 0 });
   });
 
-  it('teardown() empties the group without disposing shared geometry', () => {
+  it('teardown() leaves only the warm prototype, without disposing shared geometry', () => {
     const v = view();
     const geometry = (named(v.group, 'coin_0') as Mesh).geometry;
     let disposed = false;
     geometry.addEventListener('dispose', () => (disposed = true));
     v.teardown();
-    expect(v.group.children).toHaveLength(0);
+    expect(v.group.children.map((c) => c.name)).toEqual(['pickups_prototype']);
     expect(disposed).toBe(false);
+  });
+
+  it('warms at creation: every part and both glows in a zero-scale, never-culled prototype', () => {
+    const v = createPickupsView(kit, { reducedMotion: () => false });
+    const proto = named(v.group, 'pickups_prototype');
+    expect(proto.scale.x).toBe(0);
+    const parts: Mesh[] = [];
+    proto.traverse((o) => {
+      if ((o as Mesh).isMesh) parts.push(o as Mesh);
+    });
+    expect(parts.every((m) => !m.frustumCulled)).toBe(true);
+    const geometries = new Set(parts.map((m) => m.geometry));
+    for (const n of ['key', 'coin', 'chest', 'chest_lid'] as const) {
+      expect(geometries.has(kit.getNode(n).geometry)).toBe(true);
+    }
+    const glows = parts.filter((m) => (m.material as MeshStandardMaterial).map);
+    expect(glows).toHaveLength(2);
   });
 
   it('rebuilding drops the previous level’s pickups', () => {

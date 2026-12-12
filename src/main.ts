@@ -26,6 +26,7 @@ import { createFx } from '@render/fx';
 import { createHeroView, HERO_MODEL, heroFrame } from '@render/hero';
 import { createLevelViews } from '@render/level-views';
 import { createLightRig, createPaletteEnvironment } from '@render/lights';
+import { createMummiesView } from '@render/mummies';
 import { createPickupsView, PICKUPS_MODEL } from '@render/pickups';
 import { look } from '@render/look';
 import { LIGHT, P, color } from '@render/palette';
@@ -210,6 +211,9 @@ async function boot(shell: Shell): Promise<void> {
     reducedMotion: () => reducedMotion.matches,
   });
   scene.add(spikes.group);
+  const mummies = createMummiesView({ truth: import.meta.env.DEV });
+  scene.add(mummies.group);
+  sim.on('mummyDied', (e) => mummies.died(e.index, e.atMs));
   const cameraRig = createCameraRig(camera);
 
   const hud = createHud({
@@ -262,6 +266,7 @@ async function boot(shell: Shell): Promise<void> {
   levels.add({ build: () => flames.build(sim.flames()), teardown: () => flames.teardown() });
   levels.add({ build: () => blades.build(sim.blades()), teardown: () => blades.teardown() });
   levels.add({ build: () => spikes.build(sim.spikes()), teardown: () => spikes.teardown() });
+  levels.add({ build: () => mummies.build(sim.mummies()), teardown: () => mummies.teardown() });
   levels.add({
     build: ({ index }) => hud.level({ index, requiredKeys: sim.snapshot().requiredKeys }),
   });
@@ -287,6 +292,10 @@ async function boot(shell: Shell): Promise<void> {
     flames.update(sim.flames(), { timeMs, levelMs: sim.levelAt(alpha), hero: h.position }); // before the rig: the bench wins
     blades.update(sim.blades());
     spikes.update(sim.spikes(), { timeMs });
+    mummies.update(sim.mummies(), {
+      levelMs: sim.levelAt(alpha),
+      position: (index) => sim.mummyPosition(index, alpha),
+    });
     fx.update(timeMs);
     for (const f of devFrame) f();
     hud.update(timeMs);
@@ -357,7 +366,8 @@ async function boot(shell: Shell): Promise<void> {
     const { createBladeZone } = await import('@render/blade-zone');
     mountDevTools(stats);
     // G: the ground truth (the hazards prototype’s): lethal flame and spike tiles, each blade’s
-    // contact segments, drawn from the same core test the simulation runs.
+    // contact segments and each live mummy’s contact circle, drawn from the same core tests
+    // the simulation runs.
     const zone = createBladeZone();
     scene.add(zone.group);
     levels.add({ build: () => zone.build(sim.blades()), teardown: () => zone.teardown() });
@@ -367,6 +377,7 @@ async function boot(shell: Shell): Promise<void> {
       flames.showTruth = !flames.showTruth;
       zone.show = flames.showTruth;
       spikes.showTruth = flames.showTruth;
+      mummies.showTruth = flames.showTruth;
     });
     Object.assign(window, {
       __game: {
@@ -399,6 +410,7 @@ async function boot(shell: Shell): Promise<void> {
         flames,
         blades,
         spikes,
+        mummies,
         bladeZone: zone,
         hero: hero.object,
         heroView: hero,

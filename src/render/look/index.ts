@@ -14,6 +14,7 @@ import { fx } from './fx';
 import { hero } from './hero';
 import { hud } from './hud';
 import { lights } from './lights';
+import { mummy } from './mummy';
 import { pickups } from './pickups';
 import { post } from './post';
 import { lookRegistry } from './registry';
@@ -34,6 +35,7 @@ export const look = {
   flame,
   blade,
   spike,
+  mummy,
   pickups,
   fx,
   hud,

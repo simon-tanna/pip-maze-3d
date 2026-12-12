@@ -17,6 +17,9 @@
  * Everything runs on the simulation time it is given, so pause and advance replay it.
  * Glow is GOLD_LIGHT emissive + bloom and an additive floor decal under each pickup: no
  * lights. Geometry and materials are shared across levels (GLB nodes, module decals).
+ * A one-time warm prototype (`warm.ts`) of every part uploads their geometry and the glow
+ * map on the first frame, so a level whose pickups all start off-screen (a pinned level
+ * 3) never uploads them mid-play.
  */
 import {
   AdditiveBlending,
@@ -36,6 +39,7 @@ import { mulberry32 } from '@core/generator';
 import { tileToWorld } from '@core/grid';
 import { look } from './look';
 import { color } from './palette';
+import { warmOnce } from './warm';
 
 /** The pickups GLB under public/models (built by blender/scripts/build_pickups.py). */
 export const PICKUPS_MODEL = 'pickups';
@@ -202,6 +206,14 @@ export function createPickupsView(kit: Gltf, opts: PickupsOptions): PickupsView 
     return { mesh, glow: glowAt(tile, GLOW, name), phase, appearedAt: null };
   };
 
+  // Every part, drawn once at zero scale (`warm.ts`); teardown keeps it.
+  const prototype = new Group();
+  prototype.name = 'pickups_prototype';
+  for (const n of [key, coin, chestNode, lidNode]) prototype.add(new Mesh(n.geometry, n.material));
+  prototype.add(new Mesh(DECAL, GLOW), new Mesh(DECAL, CHEST_GLOW));
+  warmOnce(prototype);
+  group.add(prototype);
+
   const self: PickupsView = {
     group,
     build(layout, seed) {
@@ -251,6 +263,7 @@ export function createPickupsView(kit: Gltf, opts: PickupsOptions): PickupsView 
     },
     teardown() {
       group.clear();
+      group.add(prototype);
       coins = [];
       keys = [];
       chest = chestGlow = lid = null;
