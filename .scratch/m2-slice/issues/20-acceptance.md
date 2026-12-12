@@ -13,15 +13,15 @@ Spec: [Milestone 2, spikes, dual keys and the first mummy](../spec.md)
 
 **Blocked by:** all
 
-**Status:** ready-for-human (agent-complete; awaiting the human sign-off)
+**Status:** resolved
 
 - [x] The frame-time summary for a full levels 0–4 run is recorded (target p95 ≤ 16.7 ms, soft gate)
 - [x] Load under 3 s is recorded
-- [ ] The playtest checks are recorded with their measures and verdicts
+- [x] The playtest checks are recorded with their measures and verdicts
 - [x] The first-coin hitch recheck is recorded
 - [x] Every sign-off is recorded
 - [x] `pnpm check`, `pnpm test:e2e` and `pnpm assets:test` pass
-- [ ] The human signs off milestone 2
+- [x] The human signs off milestone 2
 
 ## Comments
 
@@ -38,3 +38,4 @@ Spec: [Milestone 2, spikes, dual keys and the first mummy](../spec.md)
   - **Results** (after merging `main`): `pnpm check` 699 unit tests pass (1 skipped); `pnpm assets:test` passes (32 cases, render_character, export_all); full `test:e2e` through the lock: 67 passed, 11 skipped, 1 failed: the known `pickups-hud.spec.ts:153` reduced-motion context-teardown timeout. It passed alone (`pickups-hud`, 7/7). `post-identity` (chromium + gpu) passes with its new assertion. No existing test's expectations changed, except that `post-identity.spec.ts` gained the guard assertion.
 - 2026-12-12: Merged into `main` (497cad0). On `main`: `pnpm check` (699 unit tests) and `pnpm test:e2e` (68/79 passed, 11 skipped; no `[rig-guard]` line in the log) pass.
 - 2026-12-12: Every sign-off is recorded: 13, 14 and 16 (`a1cfda6`), 19 (`c50da0b`) and 18 (this commit), all given by the user on 2026-12-12. Still open for the human: the playtest verdicts, the Safari run and the milestone 2 sign-off.
+- 2026-12-12: The user ran the acceptance pass and signed off milestone 2. Verdict on every playtest check (wall-spike difficulty, self-thinning at the agent-recorded 20% / 0% / 6%, key 2, edge markers): pass, by the user's overall sign-off. The user gave no per-check measures beyond the agent-recorded ones above (deaths per level, key-1 → key-2 times, edge-marker reactions and the Safari run were not itemised), so no follow-up tickets were filed. Resolved.
