@@ -44,6 +44,7 @@ interface Win extends DevGameWindow {
     };
     renderPost(): void;
     legacyPost(): Promise<Chain>;
+    guard: { violations: unknown[] };
   };
   __legacy?: Chain;
 }
@@ -117,6 +118,12 @@ test.setTimeout(180_000);
 
 test("the single-sample post buffer is pixel-identical to M1's chain", async ({ game }) => {
   const { page } = game;
+  // The legacy chain compiles a program the game never uses; its draws re-arm the rig
+  // guard, so it must log no violation (the programs NFR stays clean in full runs).
+  const guardErrors: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error' && m.text().includes('[rig-guard]')) guardErrors.push(m.text());
+  });
   await game.boot(LEVEL_0);
   await game.hazardsOff(true);
   await game.advance(100);
@@ -151,4 +158,10 @@ test("the single-sample post buffer is pixel-identical to M1's chain", async ({ 
       expect(d.mismatched, `${label}: pixels differ (max ${d.maxChannelDiff})`).toBe(0);
     }
   }
+  // Two rAF frames after the last legacy draw: the guard has checked them.
+  const violations = await page.evaluate(async () => {
+    for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
+    return (window as unknown as Win).__game.guard.violations.length;
+  });
+  expect({ violations, guardErrors }).toEqual({ violations: 0, guardErrors: [] });
 });

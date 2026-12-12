@@ -448,9 +448,22 @@ async function boot(shell: Shell): Promise<void> {
         composer: view.composer,
         /** Apply the look values and draw one frame through the live post chain. */
         renderPost: () => view.render(),
-        /** M1's shipped post chain (post-identity.spec.ts compares against it). */
+        /**
+         * M1's shipped post chain (post-identity.spec.ts compares against it). Its first
+         * draw compiles one program the game never uses (33 → 34), so each draw re-arms the
+         * guard: a test-only chain isn't a mid-play compile (M2 ticket 20).
+         */
         legacyPost: () =>
-          import('@render/post-legacy').then((m) => m.createLegacyPost(renderer, scene, camera)),
+          import('@render/post-legacy').then((m) => {
+            const chain = m.createLegacyPost(renderer, scene, camera);
+            return {
+              render() {
+                chain.render();
+                guard.arm();
+              },
+              dispose: () => chain.dispose(),
+            };
+          }),
         bloom: view.bloom,
         look,
         rig,

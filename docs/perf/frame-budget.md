@@ -141,3 +141,19 @@ ABBA on real Metal (Apple M3), uncapped, 2026-12-12. Baseline: the same tree ser
 Median deltas (candidate − baseline): **fencedL4Ms −0.06 ms**, fencedMs −0.06 ms, `mummyMs` 0.00, mean +0.24 ms, p95 +0.2 ms. The fidelity map's cost is below the noise. The whole mummy, shown against hidden in the same page, costs a median **0.09 ms** (candidate; baseline 0.08), so the mummy is well inside its 0.5 ms budget and no overrun goes on ticket 20. Level 4 with the mummy in view fences at about 10.9 ms, level 0 at about 10.8 ms. Pairs 1–2 ran the candidate about 1 ms slower on every field, level 0 included (which has no mummy), so that's machine drift, not the map. The candidate's one 624 ms worst frame is the first-coin hitch (above).
 
 The mummy's state at measurement varies run to run (alert or chase at (16,1)): the boot runs a few real-time frames before the bench pauses it, which shifts the patrol's phase. Its pose and eye glow differ slightly; its screen position doesn't.
+
+## M2 acceptance measurements (ticket 20)
+
+`tests/e2e/nfr.spec.ts` (`gpu` project, `NFR=1`), on 2026-12-12, 1920×1080, DPR 1, bloom on. Each figure comes from one run; the machine still had other agents' load (load average 3–16), so the uncapped runs fell into the slow regime (the 1-pass bench beside them fenced 14.1 ms against about 10.8 ms quiet).
+
+| Run                | frames | meanMs | medianMs | p95Ms | worstMs | over33 | programs (baseline) | violations |
+| ------------------ | -----: | -----: | -------: | ----: | ------: | -----: | ------------------: | ---------: |
+| capped (60 Hz)     |   3700 |  16.84 |     16.7 |  16.8 |   116.7 |     21 |             33 (33) |          0 |
+| uncapped, load ~5  |   3991 |  15.66 |     15.6 |  32.3 |    47.6 |    174 |             33 (33) |          0 |
+| uncapped, load ~15 |   3638 |  17.28 |     16.3 |  36.1 |    55.2 |    481 |             33 (33) |          0 |
+
+The full levels 0–4 run (transitions and the end card included) holds the programs count at its post-boot baseline on every frame. Capped, the p95 is the 60 Hz frame (16.8 ms against the 16.7 ms soft gate: vsync jitter, not dropped frames). The worst capped frame (116.7 ms) fell on level 0 at (15,11), about 8 s after navigation.
+
+**Load** (navigation → first `playing`, median of three warm reloads): 639 ms (630, 653, 639) on the quieter run; 1348 and 1477 ms under load. Under 3 s either way. It's the dev server (unbundled modules), so a production build loads faster.
+
+**The first-coin recheck** (a fresh browser per pass, walking level 0 to the coin at (4,1) and on to the key): 9 passes in three runs, and nothing like M1's 650–830 ms stall. Capped: the worst frame was 16.8 ms in all three passes. Uncapped under load: worst frames of 36–72 ms. The second run placed them (by the page's own rAF gaps) at (11,9) on the way to the key, not at the coin; the first run's 72 ms frame came before that locator existed, so it isn't placed. That supports the bench-artefact theory above: the hitch needs a reload into the same page. No follow-up ticket.
