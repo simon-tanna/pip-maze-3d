@@ -47,6 +47,8 @@ import type { Page } from '@playwright/test';
 import type { FrameSummary } from '../../src/render/frame-stats';
 import type { DevGameWindow, Move, WalkOp } from './fixtures/game';
 import { BOOT_TIMEOUT, LEVEL_0, LEVEL_1, LEVEL_4, routeMoves, walkOps } from './fixtures/game';
+import { walkLevel, walkRealTime } from './fixtures/realtime';
+import type { WalkLevel } from './fixtures/realtime';
 
 /** Passes per run (one build), or kept pairs (baseline vs candidate): `BENCH_PASSES`. */
 const PASSES = Number(process.env['BENCH_PASSES'] ?? 3);
@@ -103,17 +105,9 @@ type PassResult = FrameSummary & {
   mummyMs: number;
 };
 
-interface Level {
-  index: number;
-  moves: Move[];
-  end: { col: number; row: number };
-}
-
-const lastTile = (route: typeof LEVEL_0) => route.legs[route.legs.length - 1]?.tile ?? route.start;
-
-const LEVELS: Level[] = [
-  { index: 0, moves: routeMoves(LEVEL_0), end: lastTile(LEVEL_0) },
-  { index: 1, moves: routeMoves(LEVEL_1), end: lastTile(LEVEL_1) },
+const LEVELS: WalkLevel[] = [
+  walkLevel(LEVEL_0, routeMoves(LEVEL_0)),
+  walkLevel(LEVEL_1, routeMoves(LEVEL_1)),
 ];
 
 test.skip(process.env['BENCH'] !== '1', 'the bench runs only with BENCH=1');
@@ -259,73 +253,14 @@ async function level4Pass(
   return { fencedL4Ms: result.fencedL4Ms, mummyMs: result.mummyMs };
 }
 
-/** One real-time walk over both levels, in the page. */
-function walkPass(page: Page): Promise<Omit<PassResult, 'fencedMs' | 'fencedL4Ms' | 'mummyMs'>> {
-  return page.evaluate(async (levels) => {
-    const g = (window as unknown as BenchWindow).__game;
-    const { sim } = g;
-    const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
-    const until = async (ok: () => boolean, what: string, ms = 30_000) => {
-      const t0 = performance.now();
-      while (!ok()) {
-        if (performance.now() - t0 > ms) throw new Error(`bench: timed out waiting for ${what}`);
-        await frame();
-      }
-    };
-
-    // Peak triangles of a single render call: the composer's scene pass, shadows included.
-    let peakTriangles = 0;
-    const r = g.renderer;
-    const render = r.render.bind(r);
-    r.render = (...args: unknown[]) => {
-      render(...args);
-      peakTriangles = Math.max(peakTriangles, r.info.render.triangles);
-    };
-
-    // Release the held key as the move's last step starts.
-    let steps = 0;
-    let target = 0;
-    let held: Move[0] | null = null;
-    sim.on('step', () => {
-      steps++;
-      if (held && steps >= target) {
-        sim.release(held);
-        held = null;
-      }
-    });
-
-    const idle = () => {
-      const s = sim.snapshot();
-      return s.machine === 'playing' && !s.moving && !s.hitStop;
-    };
-
-    sim.hazardsOff(true);
-    let first = true;
-    for (const level of levels) {
-      await until(
-        () => sim.snapshot().levelIndex === level.index && idle(),
-        `level ${level.index} to play`,
-      );
-      if (first) {
-        g.stats.reset();
-        peakTriangles = 0;
-        first = false;
-      }
-      for (const [dir, n] of level.moves) {
-        await until(idle, 'an idle hero');
-        steps = 0;
-        target = n;
-        held = dir;
-        sim.press(dir);
-        await until(() => steps >= n && !sim.snapshot().moving, `${dir} ×${n}`);
-      }
-      const { tile } = sim.snapshot();
-      if (tile.col !== level.end.col || tile.row !== level.end.row) {
-        throw new Error(`bench: level ${level.index} ended on ${tile.col},${tile.row}`);
-      }
-    }
-    return { ...g.stats.summary(), peakTriangles };
-  }, LEVELS);
+/** One real-time walk over both levels, in the page (`fixtures/realtime.ts`). */
+async function walkPass(
+  page: Page,
+): Promise<Omit<PassResult, 'fencedMs' | 'fencedL4Ms' | 'mummyMs'>> {
+  // Only the bench's own fields, so its A/B output keeps its shape.
+  const w = await walkRealTime(page, LEVELS);
+  const { frames, meanMs, medianMs, p95Ms, worstMs, over33, peakTriangles } = w;
+  return { frames, meanMs, medianMs, p95Ms, worstMs, over33, peakTriangles };
 }
 
 /**
