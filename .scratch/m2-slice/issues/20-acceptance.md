@@ -13,7 +13,7 @@ Spec: [Milestone 2, spikes, dual keys and the first mummy](../spec.md)
 
 **Blocked by:** all
 
-**Status:** ready-for-human
+**Status:** ready-for-human (agent-complete; awaiting the human sign-off)
 
 - [x] The frame-time summary for a full levels 0–4 run is recorded (target p95 ≤ 16.7 ms, soft gate)
 - [x] Load under 3 s is recorded
@@ -36,3 +36,4 @@ Spec: [Milestone 2, spikes, dual keys and the first mummy](../spec.md)
   - **Playtest aids for the human:** the pinned run's route hazards (from `fixtures/routes.ts`) are, per level: L0 1 (blade), L1 4 (1 blade, 3 flames), L2 6 (5 flame crossings, 1 wall spike), L3 6 (3 wall spikes, 1 floor spike, 1 flame, 1 blade), L4 12 (3 blades, 6 flames, 1 floor spike, 2 wall spikes). The key-2 legs are 36 tiles on level 3 and 10 on level 4. Still to record: deaths per level (levels 2–4) against v2's, key-1 → key-2 times on levels 3 and 4, edge-marker sightings and reactions, the Safari run, and a verdict for each.
   - **Sign-offs:** 13 (floor spike look), 14 (wall spike look), 16 (v1 pair shot) and 19 (`curseFlash`) are recorded, all 2026-12-12. **18 (the fidelity pass) is still open**, so that box stays unticked.
   - **Results** (after merging `main`): `pnpm check` 699 unit tests pass (1 skipped); `pnpm assets:test` passes (32 cases, render_character, export_all); full `test:e2e` through the lock: 67 passed, 11 skipped, 1 failed: the known `pickups-hud.spec.ts:153` reduced-motion context-teardown timeout. It passed alone (`pickups-hud`, 7/7). `post-identity` (chromium + gpu) passes with its new assertion. No existing test's expectations changed, except that `post-identity.spec.ts` gained the guard assertion.
+- 2026-12-12: Merged into `main` (497cad0). On `main`: `pnpm check` (699 unit tests) and `pnpm test:e2e` (68/79 passed, 11 skipped; no `[rig-guard]` line in the log) pass.
