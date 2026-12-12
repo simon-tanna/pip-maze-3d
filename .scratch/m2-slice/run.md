@@ -1,5 +1,9 @@
 # M2 implementation run: resume point
 
+**2026-12-12: the agent run is complete.** Every ticket is merged into `main`. 01–19 are resolved; 20 is `ready-for-human` with only human boxes open (the playtest verdicts, one Safari run, the milestone 2 sign-off). The code review (`e8eb4d3..main`) raised 4 findings; all are fixed in `fix/m2-review`, merged as `a5dd4bf` (`pnpm check` 702 unit; e2e 68 passed, 11 skipped). The run's implementer worktrees and their merged branches are removed. Still kept: `research/character-pipeline` and `research/lighting-budget` (unmerged, from before this run), and `prototype/mummy-in-3d` in `.claude/worktrees/mummy-readability`, which ticket 18 says to delete: the user's call. The "to verify (from 13)" item is settled: the extra program was test-only (ticket 20).
+
+The rest of this file is the record from the 2026-12-06 pause.
+
 Spec: [spec.md](spec.md). Driven by `/mattpocock-skills:implement-spec .scratch/m2-slice/spec.md`. Paused on 2026-12-06 at the user's request, with every running task finished.
 
 To resume, read this file, then re-run the skill with the same spec. The integration branch is **`main`**: there is no separate one, per the user's standing preference. The ticket files' `Status:` lines and `## Comments` are the source of truth. This file adds what they can't hold: unmerged branches, run conventions and open follow-ups.
