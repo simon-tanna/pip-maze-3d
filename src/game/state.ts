@@ -12,7 +12,7 @@
  * `main.ts` wires the implementations.
  */
 import { generateLevel } from '@core/generator';
-import type { GeneratedLevel, Level } from '@core/generator';
+import type { GeneratedLevel, Level, MummyTrap } from '@core/generator';
 import type { WorldXZ } from '@core/grid';
 import { levelBlades } from '@core/blade';
 import { levelFlames, levelSpikes } from '@core/hazards';
@@ -184,6 +184,7 @@ export function createDirector(opts: DirectorOptions): Director {
         flames: levelFlames(level.traps, seed),
         spikes: levelSpikes(level.traps, seed),
         blades: levelBlades(level.traps, seed),
+        mummies: level.traps.filter((t): t is MummyTrap => t.type === 'mummy'),
       });
       view.build({ index, seed, level });
       cameraRig.resetLag();
