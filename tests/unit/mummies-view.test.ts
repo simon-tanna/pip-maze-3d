@@ -206,4 +206,25 @@ describe('mummies view (greybox capsule)', () => {
     view.update([], frame(0));
     expect(circle().visible).toBe(false);
   });
+  it('hands the HUD each drawn mummy’s crown and eyes (map ticket 08: eyes at 1.95 m of 2.1)', () => {
+    const view = createMummiesView();
+    view.build([mummy(0, 'chase')]);
+    expect(view.anchors(0)).toBeNull(); // not drawn yet
+    view.update([mummy(0, 'chase')], frame(0, { x: 4.5, z: 9.25 }));
+    const a = view.anchors(0);
+    expect(a?.head.x).toBeCloseTo(4.5, 9);
+    expect(a?.head.y).toBeCloseTo(2.1, 9);
+    expect(a?.head.z).toBeCloseTo(9.25, 9);
+    expect(a?.eyes).toEqual({ x: a?.head.x, y: expect.closeTo(1.95, 9) as number, z: a?.head.z });
+    expect(view.anchors(1)).toBeNull();
+    // Dead, gone (mummiesOff) or torn down: no anchors.
+    view.update([mummy(0, 'chase', false)], frame(0));
+    expect(view.anchors(0)).toBeNull();
+    view.update([mummy(0, 'chase')], frame(0));
+    view.update([], frame(0));
+    expect(view.anchors(0)).toBeNull();
+    view.update([mummy(0, 'chase')], frame(0));
+    view.teardown();
+    expect(view.anchors(0)).toBeNull();
+  });
 });

@@ -36,6 +36,8 @@ import { createVinesView, VINES_MODEL } from '@render/vines';
 import { createDamageFlash } from '@ui/damage-flash';
 import { createHud } from '@ui/hud';
 import { createIris } from '@ui/iris';
+import { createMummyMarks } from '@ui/mummy-marks';
+import type { Vec3 } from '@ui/mummy-marks';
 import type { Iris } from '@ui/iris';
 import { createScreens } from '@ui/screens';
 import type { Screens } from '@ui/screens';
@@ -68,6 +70,24 @@ function createProjector(camera: Camera, canvas: HTMLElement) {
     if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1 || Math.abs(v.z) > 1) return null;
     const r = canvas.getBoundingClientRect();
     return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+  };
+}
+
+/**
+ * World point → NDC, and whether it is behind the camera (the mummy pops and edge markers:
+ * `src/ui` flips a behind point itself). The camera's world matrix is refreshed first, so
+ * it is right straight after the camera rig moves it.
+ */
+function createPointProjector(camera: Camera) {
+  const v = new Vector3();
+  const eye = new Vector3();
+  return (p: Vec3) => {
+    camera.updateMatrixWorld();
+    v.set(p.x, p.y, p.z);
+    // Camera space looks down −z: anything at z ≥ 0 is behind (or level with) the lens.
+    const behind = eye.copy(v).applyMatrix4(camera.matrixWorldInverse).z >= 0;
+    v.project(camera);
+    return { ndcX: v.x, ndcY: v.y, behind };
   };
 }
 
@@ -229,6 +249,37 @@ async function boot(shell: Shell): Promise<void> {
   sim.on('key', (e) => hud.key(e));
   sim.on('keyLost', () => hud.keyLost());
   sim.on('chestLocked', () => hud.toast('Find the key first!'));
+  // "!"/"?" over the mummies, and edge markers for aware ones off-screen (ticket 12).
+  const marks = createMummyMarks({
+    root: hudLayer,
+    now: () => clock.now(),
+    mummies: () => sim.mummies(),
+    anchors: (index) => mummies.anchors(index),
+    projectPoint: createPointProjector(camera),
+    canvasRect: () => container.getBoundingClientRect(),
+    timing: {
+      get popSize() {
+        return look.mummy.popSize;
+      },
+      get popRise() {
+        return look.mummy.popRise;
+      },
+      get popMs() {
+        return look.mummy.popMs;
+      },
+      get popLift() {
+        return look.mummy.popLift;
+      },
+      get edgeInset() {
+        return look.hud.edgeInset;
+      },
+      get edgeSize() {
+        return look.hud.edgeSize;
+      },
+    },
+    reducedMotion: () => reducedMotion.matches,
+  });
+  sim.on('mummyState', (e) => marks.state(e));
   const damageFlash = createDamageFlash({
     root: hudLayer,
     timing: look.hud,
@@ -270,6 +321,7 @@ async function boot(shell: Shell): Promise<void> {
   levels.add({
     build: ({ index }) => hud.level({ index, requiredKeys: sim.snapshot().requiredKeys }),
   });
+  levels.add({ build: () => marks.level() });
   /** Dev-only per-frame hooks (the blade contact-zone overlay). */
   const devFrame: (() => void)[] = [];
   /** The camera shake this frame: the chest's and the death's, summed. */
@@ -299,6 +351,7 @@ async function boot(shell: Shell): Promise<void> {
     fx.update(timeMs);
     for (const f of devFrame) f();
     hud.update(timeMs);
+    marks.update(timeMs); // after the camera and the mummies
     damageFlash.update(timeMs);
     iris.update(timeMs);
     rig.update({ hero: hero.object.position, poolsAtPeak: look.bench.poolsAtPeak });
@@ -411,6 +464,7 @@ async function boot(shell: Shell): Promise<void> {
         blades,
         spikes,
         mummies,
+        marks,
         bladeZone: zone,
         hero: hero.object,
         heroView: hero,

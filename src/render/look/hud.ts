@@ -19,6 +19,12 @@ export const hud = section(
     /** Damage flash on death: BLOOD at this opacity, fading to 0 over ms (linear). */
     damageFlashAlpha: 0.22,
     damageFlashMs: 300,
+    /**
+     * Mummy edge markers (map ticket 08): px inside the canvas edge, and the mark's size
+     * (the pops' `popSize`). The pops' own tunables are in `look.mummy`.
+     */
+    edgeInset: 34,
+    edgeSize: 34,
   },
   {
     flyMs: [0, 1500, 10],
@@ -31,5 +37,7 @@ export const hud = section(
     toastOutMs: [0, 1000, 10],
     damageFlashAlpha: [0, 1, 0.01],
     damageFlashMs: [0, 1000, 10],
+    edgeInset: [0, 120, 1],
+    edgeSize: [12, 64, 1],
   },
 );
