@@ -113,8 +113,8 @@ const PERIOD: Record<MummyState, number> = {
 const facingOf = (dCol: number, dRow: number): Dir =>
   dCol > 0 ? 'east' : dCol < 0 ? 'west' : dRow > 0 ? 'south' : 'north';
 
-/** A mummy at its trap's spawn tile, in `patrol`, whose period started at levelMs 0. */
-export function createMummy(trap: MummyTrap, ctx: MummyContext): Mummy {
+/** A mummy at its trap's spawn tile, in `patrol`, whose period started at `startMs` (default 0). */
+export function createMummy(trap: MummyTrap, ctx: MummyContext, startMs = 0): Mummy {
   const { map, pathfinder, safeZone } = ctx;
   const home: GridPos = { col: trap.col, row: trap.row };
   const homeDist = pathfinder.distanceField(home);
@@ -132,7 +132,7 @@ export function createMummy(trap: MummyTrap, ctx: MummyContext): Mummy {
   let route: GridPos[] = [];
   let routeGoal = -1;
   let searchLeft = 0;
-  let nextMs = PERIOD.patrol;
+  let nextMs = startMs + PERIOD.patrol;
 
   const sees = (): GridPos | null => {
     const h = ctx.hero();

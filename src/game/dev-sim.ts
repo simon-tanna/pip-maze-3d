@@ -12,7 +12,8 @@
  *   `resume()` undoes `pause()`. `settle()` runs updates until a hit-stop is over (e2e
  *   walks start each move with it, so a press never lands inside a key's frozen ticks).
  * - `hazardsOff(bool)`: hazards ignore the hero, live (mummies can't kill it either).
- * - `mummiesOff(bool)`: the level's mummies leave the sim, live (and across levels).
+ * - `mummiesOff(bool)`: the level's mummies leave the sim, live (and across levels); back
+ *   on mid-level, the live ones restart at home on the current clock.
  * - `mummies()`: each mummy's index, state, step (from/to, progress), facing and alive.
  * - `heroDeathCause()`: what made this level's latest kill (null before one).
  * - `flames()` / `spikes()` / `blades()`: each hazard's tile, phase and current state or angle; `on(type, fn)`: the sim's
