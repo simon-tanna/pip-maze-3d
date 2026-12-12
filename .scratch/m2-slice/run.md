@@ -35,7 +35,7 @@ Ticket 09 and 13 have no shared files, so they can merge in either order. Both b
 
 - **01: the captures' byte-compare was waived by the orchestrator.** The M1 capture specs aren't deterministic from run to run (8 of 9 PNGs differ between runs of the same build), so the zero-tolerance `readPixels` identity gate (`post-identity.spec.ts`, on SwiftShader and Metal) stands in for it. The human may reopen this. The bench measured −1.82 ms fenced time on a loaded machine; re-measure it on a quiet one.
 - **02:** the +0.24 ms figure is quoted from map ticket 11's measurement, not re-benched. The new `docs/art/m1/12-*` captures need M1 ticket 12's sign-off.
-- **To verify (from 13):** the e2e log showed `[rig-guard] programs 32→33`. It's suspected to come from `post-identity.spec.ts` building the legacy post chain, not from spikes, but that hasn't been checked against `main`. It matters for the programs NFR (ticket 11's e2e, ticket 20).
+- **Settled on ticket 20:** the `[rig-guard] programs 33→34` lines came only from `post-identity.spec.ts`'s legacy post chain (once per project), not from the game. The legacy chain now re-arms the guard, and the spec asserts no violation.
 - **A flaky spec that needs a ticket:** `pickups-hud.spec.ts:153` (reduced motion) fails in every full e2e run under load with "Tearing down context exceeded 60000ms", and passes 7/7 when run alone.
 - `main` fix made during the run: ESLint now ignores `.vercel` (`4caa844`). The local deploy build had broken `pnpm check`.
 - Pip's Blender build isn't byte-deterministic (normals differ by about 1e-4 between builds). That's pre-existing.
