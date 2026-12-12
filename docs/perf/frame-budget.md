@@ -7,6 +7,7 @@ Map ticket: [What frame-time budget do spikes and a mummy need, and which headro
 `tests/e2e/bench.spec.ts` (`gpu` project, `BENCH=1`). Each pass is two fresh boots of seed 42's level 0:
 
 - **`fencedMs`**: the hero stays parked on the start tile (1,1), the sim pauses and the rAF loop stops. Each sample is 3 warm `composer.render()` calls, a `readPixels`, 20 back-to-back renders, then `readPixels` again. The pass reports the median of 9 samples. It reads the GPU work per frame to about ±0.1 ms and ignores frame pacing and the slow regime's vsync quantisation.
+- **`fencedL4Ms` and `mummyMs`** (ticket 18): a fresh boot of the pinned level 4 (`LEVEL_4`, seed 2633099776), hazards off, walks on sim ticks to (13,1) beside the mummy's patrol and gives it 700 ms to react, so it stands in view (eyes at about NDC (0.4, 0)). The same fence then alternates the mummy group shown and hidden, ABBA sample by sample, 12 pairs: `fencedL4Ms` is the median with it shown, and `mummyMs` the median of the paired shown − hidden differences, the whole mummy's GPU cost (skinned mesh, shadow, blob, eye bloom). A `[bench:l4]` line logs the mummy's state and screen position.
 - **The walk**: levels 0 and 1 in real time, as before, giving `meanMs`, `medianMs`, `p95Ms`, `worstMs`, `over33` and peak triangles.
 
 To compare two builds, start the baseline in a worktree on a second port and pass `BENCH_BASE_URL`:
@@ -117,3 +118,26 @@ ABBA on real Metal (Apple M3), uncapped, 5 kept pairs each, against the same bui
 | 8 slots   | +0.51 ms |    +0.73 ms |
 
 About **0.12 ms a slot**, scaling evenly. The light bench (`poolsAtPeak`) places the 6 slots two tiles west, east, north and south of the hero and two tiles out on the north-west and south-east diagonals.
+
+## The mummy's fidelity mesh
+
+M2 ticket 18. The fidelity pass adds one 1024² tangent-space normal map (linen weave, creases, layered bandage edges, pitted bone) to the `LINEN`, `LINEN_DARK` and `BONE` slots, and UVs; the mesh (about 8.9k triangles) and the clips are v1's. Budget: 0.5 ms (map ticket 05).
+
+ABBA on real Metal (Apple M3), uncapped, 2026-12-12. Baseline: the same tree serving the v1 `mummy.glb` from a second dev server; candidate: the fidelity GLB. 5 pairs, none discarded (load average about 5–7):
+
+| Pair | Build     | fencedMs | fencedL4Ms | mummyMs | meanMs | p95Ms |
+| ---: | --------- | -------: | ---------: | ------: | -----: | ----: |
+|    1 | baseline  |     9.40 |       9.65 |    0.22 |  10.71 |  13.0 |
+|    1 | candidate |    10.80 |      11.09 |    0.13 |  13.16 |  15.7 |
+|    2 | baseline  |    11.42 |      11.26 |   −0.05 |  11.88 |  14.6 |
+|    2 | candidate |    12.33 |      12.06 |    0.09 |  12.69 |  15.7 |
+|    3 | baseline  |    10.21 |      10.77 |    0.03 |  11.51 |  14.0 |
+|    3 | candidate |    10.15 |      10.57 |    0.04 |  11.40 |  13.4 |
+|    4 | baseline  |    11.58 |      10.73 |    0.08 |  11.75 |  13.8 |
+|    4 | candidate |    10.32 |      10.67 |    0.04 |  11.99 |  14.0 |
+|    5 | baseline  |    11.19 |      11.15 |    0.11 |  11.48 |  13.7 |
+|    5 | candidate |    11.03 |      10.88 |    0.11 |  11.57 |  13.4 |
+
+Median deltas (candidate − baseline): **fencedL4Ms −0.06 ms**, fencedMs −0.06 ms, `mummyMs` 0.00, mean +0.24 ms, p95 +0.2 ms. The fidelity map's cost is below the noise. The whole mummy, shown against hidden in the same page, costs a median **0.09 ms** (candidate; baseline 0.08), so the mummy is well inside its 0.5 ms budget and no overrun goes on ticket 20. Level 4 with the mummy in view fences at about 10.9 ms, level 0 at about 10.8 ms. Pairs 1–2 ran the candidate about 1 ms slower on every field, level 0 included (which has no mummy), so that's machine drift, not the map. The candidate's one 624 ms worst frame is the first-coin hitch (above).
+
+The mummy's state at measurement varies run to run (alert or chase at (16,1)): the boot runs a few real-time frames before the bench pauses it, which shifts the patrol's phase. Its pose and eye glow differ slightly; its screen position doesn't.

@@ -41,11 +41,13 @@ from lib.character import (  # noqa: E402
     join,
     lathe,
     mirrored,
+    normal_detail,
     reset_scene,
     skin,
     tube,
     two_bone,
 )
+from lib.bake import bump, noise, threshold  # noqa: E402
 from lib.gltf import export_glb  # noqa: E402
 from lib.paths import MODELS_DIR  # noqa: E402
 
@@ -404,12 +406,103 @@ SEARCH = {
 }
 
 
+# --- fidelity pass: greyscale normal detail ---------------------------------------------
+# Map ticket 04: the fidelity pass adds normal detail only, never colour. Each recipe is a
+# procedural height in object space (rest pose, metres) through a Bump node; build() bakes
+# them all into one tangent-space map. Wave texture BANDS repeat every 2*pi / (20 * scale)
+# metres.
+DETAIL_PX = 1024
+
+
+def _period(metres: float) -> float:
+    """The Wave texture scale whose bands repeat every `metres`."""
+    return 2 * math.pi / (20 * metres)
+
+
+def _wave(nodes, links, coord, period: float, axis: str, distortion=0.0, detail=0.0):
+    node = nodes.new("ShaderNodeTexWave")
+    node.wave_type = "BANDS"
+    node.bands_direction = axis
+    node.wave_profile = "SIN"
+    node.inputs["Scale"].default_value = _period(period)
+    node.inputs["Distortion"].default_value = distortion
+    node.inputs["Detail"].default_value = detail
+    node.inputs["Detail Scale"].default_value = 1.5
+    links.new(coord, node.inputs["Vector"])
+    return node.outputs["Fac"]
+
+
+def _sum(nodes, links, terms):
+    """sum(weight * socket) over `terms` [(socket, weight)]."""
+    total = None
+    for socket, weight in terms:
+        mul = nodes.new("ShaderNodeMath")
+        mul.operation = "MULTIPLY"
+        links.new(socket, mul.inputs[0])
+        mul.inputs[1].default_value = weight
+        if total is None:
+            total = mul.outputs[0]
+            continue
+        add = nodes.new("ShaderNodeMath")
+        add.operation = "ADD"
+        links.new(total, add.inputs[0])
+        links.new(mul.outputs[0], add.inputs[1])
+        total = add.outputs[0]
+    return total
+
+
+def _weave(nodes, links, coord):
+    """Linen threads about 6 mm apart: weft round the body (Z bands), warp down it."""
+    return _sum(
+        nodes,
+        links,
+        [
+            (_wave(nodes, links, coord, 0.006, "Z", distortion=0.6, detail=1.0), 0.5),
+            (_wave(nodes, links, coord, 0.007, "X", distortion=0.6, detail=1.0), 0.25),
+            (_wave(nodes, links, coord, 0.007, "Y", distortion=0.6, detail=1.0), 0.25),
+        ],
+    )
+
+
+def _creases(nodes, links, coord, scale: float, squash: float):
+    """Folds pulled round the body: noise squashed along Z, kept to its ridges."""
+    mapping = nodes.new("ShaderNodeMapping")
+    mapping.inputs["Scale"].default_value = (1.0, 1.0, squash)
+    links.new(coord, mapping.inputs["Vector"])
+    ridges = threshold(nodes, links, noise(nodes, links, scale, 4.0, mapping.outputs["Vector"], 1.5), 0.5, 0.7, 1.0)
+    return ridges
+
+
+def _linen(nodes, links, coord):
+    """The body's linen: layered bandage edges about 5 cm apart, wobbling as they wind,
+    over creases and the weave."""
+    strata = threshold(nodes, links, _wave(nodes, links, coord, 0.05, "Z", distortion=4.0, detail=2.0), 0.35, 0.6, 1.0)
+    height = _sum(nodes, links, [(strata, 1.0), (_creases(nodes, links, coord, 9.0, 3.0), 0.6), (_weave(nodes, links, coord), 0.35)])
+    return bump(nodes, links, height, 1.0, 0.004)
+
+
+def _linen_dark(nodes, links, coord):
+    """The wraps and rib bands: already layers in geometry, so creases and weave only."""
+    height = _sum(nodes, links, [(_creases(nodes, links, coord, 14.0, 2.0), 0.8), (_weave(nodes, links, coord), 0.45)])
+    return bump(nodes, links, height, 1.0, 0.004)
+
+
+def _bone(nodes, links, coord):
+    """Pitted, weathered bone on the teeth and claws."""
+    pits = threshold(nodes, links, noise(nodes, links, 70.0, 3.0, coord), 0.45, 0.7, 1.0)
+    return bump(nodes, links, pits, 0.6, 0.002)
+
+
+DETAIL = {"LINEN": _linen, "LINEN_DARK": _linen_dark, "BONE": _bone}
+
+
 def build():
     """Build the mummy in a fresh scene (export is separate, so tests can break it first)."""
     reset_scene(FPS)
     arm = build_armature("mummy_rig", BONES)
     mesh = join("mummy", build_mesh())
     skin(mesh, arm)
+    normal_detail(mesh, arm, DETAIL, "mummy_normal", DETAIL_PX)
     arm.animation_data_create()
     idle = action(arm, "idle", IDLE)
     for name, keys in (("walk", WALK), ("chase", CHASE), ("alert", ALERT), ("search", SEARCH)):

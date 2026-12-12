@@ -5,7 +5,7 @@
  *   BENCH=1 BENCH_CAPPED=1 DEV_PORT=5199 pnpm exec playwright test --project=gpu bench
  *   BENCH=1 BENCH_BASE_URL=http://localhost:5198 DEV_PORT=5199 pnpm exec playwright test --project=gpu bench
  *
- * A pass is two fresh boots of seed 42's level 0:
+ * A pass is three fresh boots: seed 42's level 0 twice and the pinned level 4 once:
  *
  * 1. **Fenced GPU time.** The hero stays parked on the start tile, the sim pauses and the
  *    rAF loop stops. Each sample is 3 warm `composer.render()` calls, a `readPixels` (it
@@ -13,7 +13,14 @@
  *    pass reports the median of `FENCE_SAMPLES` samples as `fencedMs`. It measures the work
  *    per frame to about ±0.1 ms and ignores frame pacing (`EXT_disjoint_timer_query` is
  *    unusable under ANGLE Metal).
- * 2. **Real-time walk.** The rAF loop drives the sim, the frame stats reset once level 0
+ * 2. **Level 4, fenced, with the mummy in view** (ticket 18). A fresh boot of the pinned
+ *    level 4 (`LEVEL_4`), hazards off, walks (sim ticks, unrendered) to (13,1) beside the
+ *    patrol, then gives the mummy `L4_SETTLE_MS` to alert and close in. The same fence
+ *    then alternates the mummy shown and hidden (`__game.mummies.group.visible`), sample
+ *    by sample in ABBA order: `fencedL4Ms` is the median with the mummy, and `mummyMs`
+ *    the median of the paired (shown − hidden) differences, the whole mummy's GPU cost
+ *    (skinned mesh, shadow, blob, eye bloom).
+ * 3. **Real-time walk.** The rAF loop drives the sim, the frame stats reset once level 0
  *    plays, then level 0's route and level 1's are walked in real time: keys held on the
  *    wall clock through `__game.sim.press/release`, never `advance`. A move releases its key
  *    on its last step's start (the sim's `step` event), so held-key chaining stops exactly
@@ -38,8 +45,8 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { FrameSummary } from '../../src/render/frame-stats';
-import type { DevGameWindow, Move } from './fixtures/game';
-import { BOOT_TIMEOUT, LEVEL_0, LEVEL_1, routeMoves } from './fixtures/game';
+import type { DevGameWindow, Move, WalkOp } from './fixtures/game';
+import { BOOT_TIMEOUT, LEVEL_0, LEVEL_1, LEVEL_4, routeMoves, walkOps } from './fixtures/game';
 
 /** Passes per run (one build), or kept pairs (baseline vs candidate): `BENCH_PASSES`. */
 const PASSES = Number(process.env['BENCH_PASSES'] ?? 3);
@@ -51,11 +58,35 @@ const SLOW_RATIO = 2;
 const FENCE_SLOW_RATIO = 1.5;
 const FENCE_RENDERS = 20;
 const FENCE_SAMPLES = 9;
+/** Level 4's start → (13,1), in sight of the mummy's patrol (as `mummy.spec.ts`'s TO_SIGHT). */
+const L4_TO_SIGHT: Move[] = [
+  ['south', 2],
+  ['east', 8],
+  ['north', 2],
+  ['east', 2],
+  ['south', 2],
+  ['east', 2],
+  ['north', 2],
+];
+const L4_SIGHT = { col: 13, row: 1 };
+/** Sim time after arriving, for the mummy to alert and chase in (the same ticks every run). */
+const L4_SETTLE_MS = 700;
+/** Shown/hidden pairs in the level-4 fence (each sample is FENCE_RENDERS renders). */
+const L4_SAMPLES = 12;
 
 interface BenchWindow extends DevGameWindow {
   __game: DevGameWindow['__game'] & {
     stats: { summary(): FrameSummary; reset(): void };
     composer: { render(): void };
+    mummies: {
+      group: { visible: boolean };
+      anchors(index: number): { eyes: { x: number; y: number; z: number } } | null;
+    };
+    camera: DevGameWindow['__game']['camera'] & {
+      updateMatrixWorld(): void;
+      matrixWorldInverse: { elements: number[] };
+      projectionMatrix: { elements: number[] };
+    };
     renderer: {
       getContext(): WebGLRenderingContext | WebGL2RenderingContext;
       render(...args: unknown[]): void;
@@ -65,7 +96,12 @@ interface BenchWindow extends DevGameWindow {
   };
 }
 
-type PassResult = FrameSummary & { peakTriangles: number; fencedMs: number };
+type PassResult = FrameSummary & {
+  peakTriangles: number;
+  fencedMs: number;
+  fencedL4Ms: number;
+  mummyMs: number;
+};
 
 interface Level {
   index: number;
@@ -83,8 +119,8 @@ const LEVELS: Level[] = [
 test.skip(process.env['BENCH'] !== '1', 'the bench runs only with BENCH=1');
 
 /** Boot `origin` (a server root, or '' for Playwright's baseURL) fresh and unpaused. */
-async function boot(page: Page, origin: string): Promise<void> {
-  await page.goto(`${origin}/${LEVEL_0.query}`);
+async function boot(page: Page, origin: string, query = LEVEL_0.query): Promise<void> {
+  await page.goto(`${origin}/${query}`);
   await expect(page.locator('body')).toHaveAttribute('data-ready', 'true', {
     timeout: BOOT_TIMEOUT,
   });
@@ -128,8 +164,103 @@ function fencedPass(page: Page): Promise<number> {
   );
 }
 
+/**
+ * Level 4 with the mummy in view: walk to (13,1) on sim ticks, let the mummy close in,
+ * then fence renders with the mummy shown and hidden, alternating ABBA sample by sample.
+ */
+async function level4Pass(
+  page: Page,
+  origin: string,
+): Promise<Pick<PassResult, 'fencedL4Ms' | 'mummyMs'>> {
+  await boot(page, origin, LEVEL_4.query);
+  const result = await page.evaluate(
+    async ({ ops, settleMs, renders, samples }) => {
+      const g = (window as unknown as BenchWindow).__game;
+      const sim = g.sim as unknown as BenchWindow['__game']['sim'] & {
+        advance(ms: number, opts?: { render?: boolean }): void;
+        settle(): void;
+        mummies(): { state: string; to: { col: number; row: number }; alive: boolean }[];
+      };
+      sim.pause();
+      sim.hazardsOff(true); // the mummy's contact can't kill the parked hero
+      for (const op of ops as WalkOp[]) {
+        if (op.op === 'advance') sim.advance(op.ms, { render: false });
+        else if (op.op === 'settle') sim.settle();
+        else sim[op.op](op.dir);
+      }
+      sim.advance(settleMs);
+      const tile = sim.snapshot().tile;
+      const mummy = sim.mummies()[0];
+      await new Promise<void>((r) => requestAnimationFrame(() => r()));
+      // Where the mummy's eyes land on screen (NDC): the bench needs it in view.
+      const eyes = g.mummies.anchors(0)?.eyes;
+      let ndc: number[] | null = null;
+      if (eyes) {
+        g.camera.updateMatrixWorld();
+        const mul = (m: number[], v: number[]) =>
+          [0, 1, 2, 3].map((r) =>
+            [0, 1, 2, 3].reduce((t, c) => t + (m[c * 4 + r] ?? 0) * (v[c] ?? 0), 0),
+          );
+        const clip = mul(
+          g.camera.projectionMatrix.elements,
+          mul(g.camera.matrixWorldInverse.elements, [eyes.x, eyes.y, eyes.z, 1]),
+        );
+        const w = clip[3] ?? 1;
+        ndc = [(clip[0] ?? 0) / w, (clip[1] ?? 0) / w];
+      }
+      g.renderer.setAnimationLoop(null);
+      const gl = g.renderer.getContext();
+      const px = new Uint8Array(4);
+      const fence = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      const sample = (shown: boolean) => {
+        g.mummies.group.visible = shown;
+        for (let i = 0; i < 3; i++) g.composer.render();
+        fence();
+        const t0 = performance.now();
+        for (let i = 0; i < renders; i++) g.composer.render();
+        fence();
+        return (performance.now() - t0) / renders;
+      };
+      const withMummy: number[] = [];
+      const deltas: number[] = [];
+      for (let s = 0; s < samples; s++) {
+        // ABBA: even samples measure shown first, odd ones hidden first.
+        const [a, b] = s % 2 === 0 ? [true, false] : [false, true];
+        const ta = sample(a);
+        const tb = sample(b);
+        const shown = a ? ta : tb;
+        withMummy.push(shown);
+        deltas.push(shown - (a ? tb : ta));
+      }
+      g.mummies.group.visible = true;
+      const med = (v: number[]) => {
+        const sorted = [...v].sort((x, y) => x - y);
+        return Math.round((sorted[Math.floor(sorted.length / 2)] ?? Number.NaN) * 100) / 100;
+      };
+      return { fencedL4Ms: med(withMummy), mummyMs: med(deltas), tile, mummy, ndc };
+    },
+    {
+      ops: walkOps(L4_TO_SIGHT),
+      settleMs: L4_SETTLE_MS,
+      renders: FENCE_RENDERS,
+      samples: L4_SAMPLES,
+    },
+  );
+  const { tile, mummy, ndc } = result;
+  const inView = !!ndc && ndc.every((v) => Math.abs(v) < 0.9);
+  if (tile.col !== L4_SIGHT.col || tile.row !== L4_SIGHT.row || !mummy?.alive || !inView) {
+    throw new Error(
+      `bench: level 4 parked on ${tile.col},${tile.row} (mummy ${JSON.stringify(mummy)}, eyes at NDC ${JSON.stringify(ndc)})`,
+    );
+  }
+  console.log(
+    `[bench:l4] mummy ${mummy.state} → ${mummy.to.col},${mummy.to.row}, eyes at NDC ${ndc}`,
+  );
+  return { fencedL4Ms: result.fencedL4Ms, mummyMs: result.mummyMs };
+}
+
 /** One real-time walk over both levels, in the page. */
-function walkPass(page: Page): Promise<Omit<PassResult, 'fencedMs'>> {
+function walkPass(page: Page): Promise<Omit<PassResult, 'fencedMs' | 'fencedL4Ms' | 'mummyMs'>> {
   return page.evaluate(async (levels) => {
     const g = (window as unknown as BenchWindow).__game;
     const { sim } = g;
@@ -197,12 +328,16 @@ function walkPass(page: Page): Promise<Omit<PassResult, 'fencedMs'>> {
   }, LEVELS);
 }
 
-/** One pass of the build at `origin`: fenced GPU time, then the walk, each on a fresh boot. */
+/**
+ * One pass of the build at `origin`: fenced GPU time on level 0 and on level 4 (with the
+ * mummy's share), then the walk, each on a fresh boot.
+ */
 async function pass(page: Page, origin: string): Promise<PassResult> {
   await boot(page, origin);
   const fencedMs = await fencedPass(page);
+  const level4 = await level4Pass(page, origin);
   await boot(page, origin);
-  return { ...(await walkPass(page)), fencedMs };
+  return { ...(await walkPass(page)), fencedMs, ...level4 };
 }
 
 /** A baseline built before `medianMs` existed falls back to its mean. */
@@ -220,7 +355,9 @@ function medians(passes: PassResult[]): Record<string, number> {
   return Object.fromEntries(fields.map((f) => [f, round(median(passes.map((p) => p[f])))]));
 }
 
-test('frame time over levels 0 and 1, real time on a real GPU', async ({ page }) => {
+test('frame time over levels 0 and 1 (and level 4 fenced), real time on a real GPU', async ({
+  page,
+}) => {
   if (!Number.isInteger(PASSES) || PASSES < 1) {
     throw new Error(`BENCH_PASSES must be a positive integer (got ${process.env['BENCH_PASSES']})`);
   }

@@ -9,9 +9,12 @@ Every builder starts from reset_scene(), which also forgets the material cache.
 """
 
 import math
+import tempfile
+from pathlib import Path
 
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Euler, Matrix, Vector
 
 from lib.palette import rgba
@@ -286,3 +289,117 @@ def two_bone(shoulder, wrist, upper: float, lower: float, pole) -> Vector:
     h = math.sqrt(max(upper**2 - along**2, 0.0))
     p = Vector(pole) - Vector(pole).dot(u) * u
     return s + along * u + h * p.normalized()
+
+
+# --- greyscale normal detail (a fidelity pass) -----------------------------------------
+
+DETAIL_MARGIN_PX = 4
+_detail_cache: dict[tuple, np.ndarray] = {}
+
+
+def _select_only(obj) -> None:
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+
+
+def _unwrap(mesh, px: int) -> None:
+    """One UV atlas over the whole mesh: smart islands at an even texel density, packed to
+    fill the square with a DETAIL_MARGIN_PX margin."""
+    if "UVMap" not in mesh.data.uv_layers:
+        mesh.data.uv_layers.new(name="UVMap")
+    _select_only(mesh)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(angle_limit=math.radians(50), island_margin=0.0, scale_to_bounds=False)
+    bpy.ops.uv.average_islands_scale()
+    bpy.ops.uv.select_all(action="SELECT")
+    bpy.ops.uv.pack_islands(
+        rotate=True,
+        rotate_method="CARDINAL",
+        scale=True,
+        margin_method="FRACTION",
+        margin=DETAIL_MARGIN_PX / px,
+        shape_method="AABB",
+    )
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def _bake_heights(mesh, arm, heights: dict, img) -> None:
+    """Bake the bump of every material in `heights` into `img` as tangent-space normals,
+    in the rest pose. Other slots bake flat. The procedural nodes are removed afterwards."""
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.seed = 0
+    scene.cycles.use_animated_seed = False
+    scene.cycles.samples = 4
+    flat = np.tile(np.array([0.5, 0.5, 1.0, 1.0], dtype=np.float32), img.size[0] * img.size[1])
+    img.pixels.foreach_set(flat)  # outside the islands the map is flat
+    added = []
+    for slot in mesh.material_slots:
+        mat = slot.material
+        nodes, links = mat.node_tree.nodes, mat.node_tree.links
+        before = set(nodes)
+        if mat.name in heights:
+            coord = nodes.new("ShaderNodeTexCoord")
+            normal = heights[mat.name](nodes, links, coord.outputs["Object"])
+            links.new(normal, nodes["Principled BSDF"].inputs["Normal"])
+        target = nodes.new("ShaderNodeTexImage")
+        target.image = img
+        nodes.active = target
+        added.append((mat, [n for n in nodes if n not in before]))
+    pose = arm.data.pose_position
+    arm.data.pose_position = "REST"
+    _select_only(mesh)
+    bpy.ops.object.bake(
+        type="NORMAL",
+        normal_space="TANGENT",
+        margin=DETAIL_MARGIN_PX,
+        margin_type="EXTEND",
+        use_clear=False,
+    )
+    arm.data.pose_position = pose
+    for mat, made in added:
+        for n in made:
+            mat.node_tree.nodes.remove(n)
+
+
+def normal_detail(mesh, arm, heights: dict, name: str, px: int):
+    """Greyscale normal detail, a character's fidelity pass (art direction: detail goes in
+    the normal, never in painted colour).
+
+    UV-unwraps `mesh`, bakes the procedural bump of each material in `heights`
+    ({palette key: fn(nodes, links, object_coord) -> a Bump node's Normal socket}) into
+    one tangent-space map `<name>` of `px`² (Cycles, CPU, fixed seed), and wires the map into those
+    materials' Normal input. Slot colours are untouched, so export_glb still rewrites Base
+    Color from the palette. The bake runs once per process; later builds of the same
+    character (assets:test builds it once per contract case) reuse its pixels, since the
+    mesh and its UVs come out the same.
+    """
+    _unwrap(mesh, px)
+    img = bpy.data.images.new(name, px, px, alpha=False, float_buffer=False)
+    img.colorspace_settings.name = "Non-Color"
+    key = (name, px, tuple(sorted(heights)))
+    if key not in _detail_cache:
+        _bake_heights(mesh, arm, heights, img)
+        pixels = np.empty(px * px * 4, dtype=np.float32)
+        img.pixels.foreach_get(pixels)
+        _detail_cache[key] = pixels
+    img.pixels.foreach_set(_detail_cache[key])
+    with tempfile.TemporaryDirectory() as tmp:
+        img.filepath_raw = str(Path(tmp) / f"{name}.png")
+        img.file_format = "PNG"
+        img.save()
+        img.pack()  # the GLB embeds it; the temp dir goes away
+    for mat_name in heights:
+        mat = bpy.data.materials[mat_name]
+        nodes, links = mat.node_tree.nodes, mat.node_tree.links
+        tex = nodes.new("ShaderNodeTexImage")
+        tex.image = img
+        tex.interpolation = "Linear"
+        nmap = nodes.new("ShaderNodeNormalMap")
+        nmap.uv_map = "UVMap"
+        links.new(tex.outputs["Color"], nmap.inputs["Color"])
+        links.new(nmap.outputs["Normal"], nodes["Principled BSDF"].inputs["Normal"])
+    return img
