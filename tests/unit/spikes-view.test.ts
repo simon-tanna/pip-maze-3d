@@ -21,9 +21,14 @@ import type { Spike, SpikeState } from '@core/hazards';
 import { tileToWorld } from '@core/grid';
 import { look } from '@render/look';
 import { color } from '@render/palette';
-import { SPIKE_PLATE_TOP } from '@render/spike-kit';
+import { SPIKE_PLATE_TOP, WALL_SLOT_PROUD } from '@render/spike-kit';
 import { spikeVisual } from '@render/spike-visual';
-import { createSpikesView, FLOOR_CONE_CAPACITY, SPIKE_CAPACITY } from '@render/spikes';
+import {
+  createSpikesView,
+  FLOOR_CONE_CAPACITY,
+  SPIKE_CAPACITY,
+  WALL_CONE_CAPACITY,
+} from '@render/spikes';
 import type { SpikesViewOptions } from '@render/spikes';
 
 /** The kit at its contract's sizes: a 1.76 m plate (frame top 0.11), a 1.25 m cone. */
@@ -35,6 +40,16 @@ const fakeKit = (): Gltf => {
     },
     floor_cone: {
       geometry: new ConeGeometry(0.115, 1.25, 16).translate(0, 0.625, 0),
+      material: new MeshStandardMaterial({ name: 'STEEL_LIGHT', color: color('STEEL_LIGHT') }),
+    },
+    // On the north face (z −1), 1 cm proud, 0.88 × 1.21 m from 0.07 m up.
+    wall_frame: {
+      geometry: new BoxGeometry(0.88, 1.21, 0.04).translate(0, 0.07 + 1.21 / 2, -1.01),
+      material: new MeshStandardMaterial({ name: 'STEEL_DARK', color: color('STEEL_DARK') }),
+    },
+    // Base on the origin, pointing south (+z), 0.95 m long.
+    wall_cone: {
+      geometry: new ConeGeometry(0.08, 0.95, 16).translate(0, 0.475, 0).rotateX(Math.PI / 2),
       material: new MeshStandardMaterial({ name: 'STEEL_LIGHT', color: color('STEEL_LIGHT') }),
     },
   };
@@ -72,6 +87,26 @@ const MIXED: Spike[] = [
 const plates = (root: Object3D) => root.getObjectByName('spikes_floor') as InstancedMesh;
 const cones = (root: Object3D) => root.getObjectByName('spikes_floor_cones') as InstancedMesh;
 const wall = (root: Object3D) => root.getObjectByName('spikes_wall') as InstancedMesh;
+const wallCones = (root: Object3D) => root.getObjectByName('spikes_wall_cones') as InstancedMesh;
+
+/** A local point of instance `i`, in world space. */
+const at = (mesh: InstancedMesh, i: number, local: Vector3) => {
+  const m = new Matrix4();
+  mesh.getMatrixAt(i, m);
+  return local.clone().applyMatrix4(m);
+};
+/** Instance `i`'s local +z (the way a slot looks and a wall cone points), in world space. */
+const facing = (mesh: InstancedMesh, i: number) =>
+  at(mesh, i, new Vector3(0, 0, 1))
+    .sub(at(mesh, i, new Vector3()))
+    .normalize();
+/** A wall cone's tip (the kit cone is 0.95 m along +z). */
+const wallTip = (root: Object3D, i: number) => at(wallCones(root), i, new Vector3(0, 0, 0.95));
+/** A slot frame's heat. */
+const slotHeat = (root: Object3D, i: number) => {
+  const a = wall(root).geometry.getAttribute('spikeHeat');
+  return new Color(a.getX(i), a.getY(i), a.getZ(i));
+};
 
 /** Instance `i`'s translation and scale. */
 const instance = (mesh: InstancedMesh, i: number) => {
@@ -81,12 +116,6 @@ const instance = (mesh: InstancedMesh, i: number) => {
   const s = new Vector3();
   m.decompose(p, new Quaternion(), s);
   return { p, s };
-};
-
-/** Instance `i`'s world-space box (a unit box standing on the floor). */
-const box = (mesh: InstancedMesh, i: number) => {
-  const { p, s } = instance(mesh, i);
-  return { x: p.x, z: p.z, bottom: p.y, top: p.y + s.y, sx: s.x, sz: s.z };
 };
 
 /** The cone tip's world height for cone instance `i` (the kit cone is 1.25 m). */
@@ -295,66 +324,203 @@ describe('spikes view: the floor spike (ticket 13)', () => {
     full.update(nowOf(MIXED, ['up', 'telegraph', 'up']), frame());
     const empty = view({ truth: true });
     empty.build([]);
-    expect(programKeys(full.group).size).toBeGreaterThan(2); // plate, cones, wall boxes, slabs
+    expect(programKeys(full.group).size).toBeGreaterThan(3); // plate, cones, slot frame, slabs
     expect([...programKeys(empty.group)]).toEqual(
       expect.arrayContaining([...programKeys(full.group)]),
     );
   });
 });
 
-describe('spikes view: wall spikes (greybox, ticket 07)', () => {
-  it('draws a wall spike as two boxes facing each other along its axis, not as a floor plate', () => {
+describe('spikes view: wall spikes (ticket 14)', () => {
+  const ALL_UP = nowOf(MIXED, ['up', 'up', 'up']);
+  /** A point on the kit frame's face plane (local z −1), 0.5 m up. */
+  const ON_FACE = new Vector3(0, 0.5, -1);
+
+  it('holds 17 wall spikes: two slot frames each, and their cones at the panel’s most per side', () => {
+    const v = view();
+    expect(wall(v.group).instanceMatrix.count).toBe(34);
+    expect(WALL_CONE_CAPACITY).toBe(17 * 2 * 8);
+    expect(wallCones(v.group).instanceMatrix.count).toBe(WALL_CONE_CAPACITY);
+  });
+
+  it('sets two slot frames on the flanking wall faces, looking at each other along the axis', () => {
     const v = view();
     v.build(MIXED);
-    v.update(nowOf(MIXED, ['up', 'up', 'up']), frame());
+    v.update(ALL_UP, frame());
     expect(plates(v.group).count).toBe(1);
     const mesh = wall(v.group);
     expect(mesh.count).toBe(4);
-    const s = look.spike;
-
-    // 'ns' at (5,4): centre (11, 9); boxes out of the north (z 8) and south (z 10) walls.
-    const [north, south] = [box(mesh, 0), box(mesh, 1)].sort((a, b) => a.z - b.z);
-    for (const b of [north, south]) {
-      expect(b?.x).toBeCloseTo(11, 6);
-      expect(b?.bottom).toBeCloseTo(s.wallLow, 6);
-      expect(b?.top).toBeCloseTo(s.wallHigh, 6);
-      expect(b?.sz).toBeCloseTo(s.wallReach, 6);
+    // 'ns' at (5,4): centre (11, 9); faces z 8 (north) and z 10 (south).
+    const ns = [0, 1].map((i) => ({ p: at(mesh, i, ON_FACE), d: facing(mesh, i) }));
+    ns.sort((a, b) => a.p.z - b.p.z);
+    expect(ns[0]?.p.z).toBeCloseTo(8, 6);
+    expect(ns[1]?.p.z).toBeCloseTo(10, 6);
+    for (const f of ns) {
+      expect(f.p.x).toBeCloseTo(11, 6);
+      expect(f.p.y).toBeCloseTo(0.5, 6);
     }
-    expect((north?.z ?? 0) - (north?.sz ?? 0) / 2).toBeCloseTo(8, 6); // flush with the wall
-    expect((south?.z ?? 0) + (south?.sz ?? 0) / 2).toBeCloseTo(10, 6);
-
-    // 'ew' at (9,7): centre (19, 15); boxes out of the west (x 18) and east (x 20) walls.
-    const [west, east] = [box(mesh, 2), box(mesh, 3)].sort((a, b) => a.x - b.x);
-    for (const b of [west, east]) {
-      expect(b?.z).toBeCloseTo(15, 6);
-      expect(b?.sx).toBeCloseTo(s.wallReach, 6);
-    }
-    expect((west?.x ?? 0) - (west?.sx ?? 0) / 2).toBeCloseTo(18, 6);
-    expect((east?.x ?? 0) + (east?.sx ?? 0) / 2).toBeCloseTo(20, 6);
+    expect(ns[0]?.d.z).toBeCloseTo(1, 6); // the north slot looks south
+    expect(ns[1]?.d.z).toBeCloseTo(-1, 6);
+    // 'ew' at (9,7): centre (19, 15); faces x 18 (west) and x 20 (east).
+    const ew = [2, 3].map((i) => ({ p: at(mesh, i, ON_FACE), d: facing(mesh, i) }));
+    ew.sort((a, b) => a.p.x - b.p.x);
+    expect(ew[0]?.p.x).toBeCloseTo(18, 6);
+    expect(ew[1]?.p.x).toBeCloseTo(20, 6);
+    for (const f of ew) expect(f.p.z).toBeCloseTo(15, 6);
+    expect(ew[0]?.d.x).toBeCloseTo(1, 6);
+    expect(ew[1]?.d.x).toBeCloseTo(-1, 6);
   });
 
-  it('a wall spike reaches by state, in a colour per state', () => {
+  it('drives 6 cones per side across 0.35–1.0 m, staggered 0.16 m, tip to tip along the axis', () => {
     const v = view();
     v.build(MIXED);
-    const colours = new Set<string>();
-    const reach = (state: SpikeState) => {
-      v.update(nowOf(MIXED, ['off', state, 'off']), frame());
-      const c = new Color();
-      wall(v.group).getColorAt(0, c);
-      colours.add(c.getHexString());
-      return box(wall(v.group), 0).sz;
-    };
+    v.update(ALL_UP, frame());
+    expect(wallCones(v.group).count).toBe(24);
     const s = look.spike;
-    expect(reach('up')).toBeCloseTo(s.wallReach, 6);
-    expect(reach('rise')).toBeCloseTo(s.wallReach, 6);
-    expect(reach('telegraph')).toBeCloseTo(s.peek * s.wallReach, 6);
-    expect(reach('retract')).toBeCloseTo(s.peek * s.wallReach, 6);
-    expect(reach('off')).toBeCloseTo(s.offProud, 6);
-    expect(colours.size).toBe(5);
+    // 'ns' at (5,4): cones 0–5 from the north wall, 6–11 from the south.
+    const north = [0, 1, 2, 3, 4, 5].map((i) => wallTip(v.group, i));
+    const south = [6, 7, 8, 9, 10, 11].map((i) => wallTip(v.group, i));
+    const ys = north.map((p) => p.y).sort((a, b) => a - b);
+    expect(ys[0]).toBeCloseTo(0.35, 6);
+    expect(ys[5]).toBeCloseTo(1, 6);
+    expect(new Set(ys.map((y) => y.toFixed(4))).size).toBe(6);
+    expect(new Set(north.map((p) => (p.x - 11).toFixed(4)))).toEqual(
+      new Set(['-0.1600', '0.1600']),
+    );
+    for (let k = 0; k < 6; k++) {
+      const n = north[k];
+      const so = south[k];
+      // Up: each tip a full reach out of its slot plate, facing its partner at the same x and y.
+      expect(n?.z).toBeCloseTo(8 + WALL_SLOT_PROUD + s.wallReach, 6);
+      expect(so?.z).toBeCloseTo(10 - WALL_SLOT_PROUD - s.wallReach, 6);
+      expect(so?.x).toBeCloseTo(n?.x ?? NaN, 6);
+      expect(so?.y).toBeCloseTo(n?.y ?? NaN, 6);
+      expect(facing(wallCones(v.group), k).z).toBeCloseTo(1, 6);
+      expect(facing(wallCones(v.group), 6 + k).z).toBeCloseTo(-1, 6);
+    }
+    // 'ew' at (9,7): cones 12–17 from the west wall, pointing east, staggered in z.
+    const west = [12, 13, 14, 15, 16, 17].map((i) => wallTip(v.group, i));
+    for (const p of west) expect(p.x).toBeCloseTo(18 + WALL_SLOT_PROUD + s.wallReach, 6);
+    expect(new Set(west.map((p) => (p.z - 15).toFixed(4)))).toEqual(new Set(['-0.1600', '0.1600']));
+    expect(facing(wallCones(v.group), 12).x).toBeCloseTo(1, 6);
+    expect(facing(wallCones(v.group), 18).x).toBeCloseTo(-1, 6);
   });
 
-  it('holds the capacity: 17 pairs of wall boxes', () => {
-    expect(wall(view().group).instanceMatrix.count).toBe(34);
+  it('reaches by the state’s extension, measured from the slot plate', () => {
+    const v = view();
+    v.build(MIXED);
+    const s = look.spike;
+    const cases: At[] = [
+      ['off', 5000],
+      ['telegraph', 60],
+      ['rise', 50],
+      ['up', 1000],
+      ['retract', 75],
+      ['off', 60],
+    ];
+    for (const [state, intoMs] of cases) {
+      v.update(nowOf(MIXED, ['off', [state, intoMs], 'off']), frame());
+      const ext = spikeVisual(state, intoMs, s.wallReach).extension;
+      expect(wallTip(v.group, 0).z, `${state} ${intoMs}`).toBeCloseTo(8 + WALL_SLOT_PROUD + ext, 6);
+      expect(wallTip(v.group, 6).z).toBeCloseTo(10 - WALL_SLOT_PROUD - ext, 6);
+    }
+    // Off: the tips just stand out of the slot (a cold glint).
+    v.update(nowOf(MIXED, ['off', 'off', 'off']), frame());
+    expect(wallTip(v.group, 0).z).toBeCloseTo(8 + WALL_SLOT_PROUD + 0.015, 6);
+  });
+
+  it('sizes the wall cones and slots from the look, so the panel tunes them live', () => {
+    const saved = { ...look.spike };
+    try {
+      look.spike.wallPerSide = 4;
+      look.spike.wallReach = 0.5;
+      look.spike.wallConeRadius = 0.16;
+      const v = view();
+      v.build(MIXED);
+      v.update(ALL_UP, frame());
+      expect(wallCones(v.group).count).toBe(16);
+      const { s } = instance(wallCones(v.group), 0);
+      expect(s.z).toBeCloseTo(0.5 / 0.95, 6);
+      expect(s.x).toBeCloseTo(2, 6);
+      expect(wallTip(v.group, 0).z).toBeCloseTo(8 + WALL_SLOT_PROUD + 0.5, 6);
+      // The slot grows round the fatter cones: 0.16 + 0.16 + 0.2 either side of centre.
+      expect(instance(wall(v.group), 0).s.x).toBeCloseTo(0.52 / 0.44, 6);
+    } finally {
+      Object.assign(look.spike, saved);
+    }
+  });
+
+  it('heats the slot rim EMBER → FIRE_HOT at slotHeat, under bloom; off is cold', () => {
+    const v = view();
+    v.build(MIXED);
+    const s = look.spike;
+    v.update(nowOf(MIXED, ['off', ['up', 0], 'off']), frame());
+    const hot = color('FIRE_HOT').multiplyScalar(s.slotHeat);
+    for (const i of [0, 1]) {
+      expect(slotHeat(v.group, i).r).toBeCloseTo(hot.r, 6);
+      expect(slotHeat(v.group, i).g).toBeCloseTo(hot.g, 6);
+    }
+    expect(slotHeat(v.group, 2).getHex()).toBe(0);
+    expect(Math.max(hot.r, hot.g, hot.b)).toBeLessThan(2);
+    v.update(nowOf(MIXED, ['off', ['telegraph', 250], 'off']), frame());
+    const half = color('EMBER')
+      .lerp(color('FIRE_HOT'), 0.5)
+      .multiplyScalar(0.5 * s.slotHeat);
+    expect(slotHeat(v.group, 0).r).toBeCloseTo(half.r, 6);
+    // The rim only: the frame's material masks the heat to outside the slot plate.
+    const mat = wall(v.group).material as MeshStandardMaterial;
+    expect(mat.customProgramCacheKey()).toMatch(/spike-wall/);
+    expect(mat.color.getHex()).toBe(color('STEEL_DARK').getHex());
+    const shader = {
+      vertexShader: ShaderLib.physical.vertexShader,
+      fragmentShader: ShaderLib.physical.fragmentShader,
+      uniforms: {},
+    } as unknown as WebGLProgramParametersWithUniforms;
+    mat.onBeforeCompile(shader, undefined as never);
+    expect(shader.fragmentShader).toMatch(/totalEmissiveRadiance \+= vSpikeHeat \*/);
+  });
+
+  it('rumbles the slots and cones along the face through the telegraph; none under reduced motion', () => {
+    const v = view();
+    v.build(MIXED);
+    const drift = () => {
+      const p = at(wall(v.group), 0, ON_FACE);
+      const c = wallTip(v.group, 0);
+      return { lateral: Math.abs(p.x - 11), z: p.z, coneLateral: c.x - p.x };
+    };
+    v.update(nowOf(MIXED, ['off', 'up', 'off']), frame(10_000));
+    const still = drift().coneLateral;
+    let most = 0;
+    for (let t = 0; t < 100; t += 7) {
+      v.update(nowOf(MIXED, ['off', ['telegraph', 400], 'off']), frame(10_000 + t));
+      const d = drift();
+      most = Math.max(most, d.lateral);
+      expect(d.lateral).toBeLessThanOrEqual(look.spike.rumble + 1e-9);
+      expect(Math.abs(d.z - 8)).toBeLessThan(1e-9); // never off its wall
+      expect(d.coneLateral).toBeCloseTo(still, 5); // the cones move with their slot
+    }
+    expect(most).toBeGreaterThan(0.01);
+    v.update(nowOf(MIXED, ['off', 'up', 'off']), frame(10_013));
+    expect(drift().lateral).toBeCloseTo(0, 9);
+    const calm = view({ reducedMotion: () => true });
+    calm.build(MIXED);
+    calm.update(nowOf(MIXED, ['off', ['telegraph', 400], 'off']), frame(10_013));
+    expect(at(wall(calm.group), 0, ON_FACE).x).toBeCloseTo(11, 9);
+  });
+
+  it('drops dust from the slots once as each telegraph begins, dated to its start', () => {
+    const dust = vi.fn();
+    const wallDust = vi.fn();
+    const v = view({ dust, wallDust });
+    v.build(MIXED);
+    v.update(nowOf(MIXED, ['off', 'off', 'off']), frame(1000));
+    v.update(nowOf(MIXED, ['off', ['telegraph', 16], 'off']), frame(1016));
+    expect(wallDust).toHaveBeenCalledTimes(1);
+    expect(wallDust).toHaveBeenLastCalledWith(tileToWorld(5, 4), 'ns', 1000);
+    expect(dust).not.toHaveBeenCalled();
+    v.update(nowOf(MIXED, ['off', ['telegraph', 200], ['telegraph', 0]]), frame(1200));
+    expect(wallDust).toHaveBeenCalledTimes(2);
+    expect(wallDust).toHaveBeenLastCalledWith(tileToWorld(9, 7), 'ew', 1200);
   });
 });
 
@@ -372,6 +538,7 @@ describe('spikes view: levels', () => {
     expect(plates(v.group).count).toBe(0);
     expect(cones(v.group).count).toBe(0);
     expect(wall(v.group).count).toBe(0);
+    expect(wallCones(v.group).count).toBe(0);
     expect(dispose).not.toHaveBeenCalled();
   });
 

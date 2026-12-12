@@ -12,6 +12,13 @@ src/render/look/spike.ts).
   * `floor_cone`: one cone, base r 0.115 on the origin, tip 1.25 m up. `STEEL_LIGHT` at
     metalness 0.35 and roughness 0.35 (0.85 read as dark blobs from above). Render draws a
     4 × 4 grid of them rising through the plate.
+  * `wall_frame` (ticket 14): a slot frame on the tile's north wall face (three z = -1,
+    Blender y = +1), looking south: a 0.08 m rim 1 cm proud of the face round a slot plate
+    4 mm proud, both set 3 cm into the wall, sized round 6 staggered cones across
+    0.35-1.0 m and kept well below the cap lip (LIP_BOTTOM), so the chamber kit's contract
+    is unchanged. `STEEL_DARK`; render heats the rim (and only the rim).
+  * `wall_cone`: one cone, base r 0.08 on the origin, pointing south (three +z, Blender
+    -y), tip 0.95 m out. `STEEL_LIGHT` like the floor cone.
 
 Materials are flat Principled BSDFs with palette inputs, each named after its palette
 key; steel is reserved for blades and spikes. No baked atlas: the parts are small.
@@ -21,6 +28,7 @@ Blender is Z-up and export_yup maps Blender (x, y, z) to three.js (x, z, -y).
 Run: pnpm assets:build (runs every build_*.py)
 """
 
+import math
 import sys
 from pathlib import Path
 
@@ -44,6 +52,19 @@ FRAME_HEIGHT = 0.07
 CONE_RADIUS = 0.115
 CONE_HEIGHT = 1.25
 CONE_SEGMENTS = 16
+
+# The wall spike. Mirrored in src/render/spike-kit.ts (SPIKE_KIT_SIZES, WALL_*, wallFrameRect).
+WALL_FACE = 1.0  # the face plane, half a tile from the centre
+WALL_LOW = 0.35
+WALL_HIGH = 1.0
+WALL_CONE_RADIUS = 0.08
+WALL_REACH = 0.95
+WALL_STAGGER = 0.16
+WALL_FRAME_PROUD = 0.01
+WALL_SLOT_PROUD = 0.004
+WALL_FRAME_DEPTH = 0.03
+WALL_FRAME_PAD = 0.12
+WALL_FRAME_RIM = 0.08
 
 
 def reset_scene() -> None:
@@ -106,10 +127,44 @@ def build_floor_cone(mat) -> None:
     make_object("floor_cone", bm, mat, smooth=True)
 
 
+def build_wall_frame(mat) -> None:
+    # Blender y runs north, so the north face is y = +WALL_FACE and "proud" is -y.
+    inner_w = WALL_STAGGER + WALL_CONE_RADIUS + WALL_FRAME_PAD
+    inner_lo = WALL_LOW - WALL_CONE_RADIUS - WALL_FRAME_PAD
+    inner_hi = WALL_HIGH + WALL_CONE_RADIUS + WALL_FRAME_PAD
+    outer_w = inner_w + WALL_FRAME_RIM
+    outer_lo = inner_lo - WALL_FRAME_RIM
+    outer_hi = inner_hi + WALL_FRAME_RIM
+    back = WALL_FACE + WALL_FRAME_DEPTH
+    rim = WALL_FACE - WALL_FRAME_PROUD
+    slot = WALL_FACE - WALL_SLOT_PROUD
+    bm = bmesh.new()
+    add_box(bm, (-inner_w, slot, inner_lo), (inner_w, back, inner_hi))  # the slot plate
+    add_box(bm, (-outer_w, rim, outer_lo), (outer_w, back, inner_lo))  # rim: bottom
+    add_box(bm, (-outer_w, rim, inner_hi), (outer_w, back, outer_hi))  # top
+    add_box(bm, (-outer_w, rim, inner_lo), (-inner_w, back, inner_hi))  # west
+    add_box(bm, (inner_w, rim, inner_lo), (outer_w, back, inner_hi))  # east
+    make_object("wall_frame", bm, mat)
+
+
+def build_wall_cone(mat) -> None:
+    bm = bmesh.new()
+    # Along Blender z, base on the origin; then +90° about x turns +z into -y (three +z).
+    bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=CONE_SEGMENTS,
+                          radius1=WALL_CONE_RADIUS, radius2=0.0, depth=WALL_REACH,
+                          matrix=Matrix.Rotation(math.radians(90), 4, "X")
+                          @ Matrix.Translation((0, 0, WALL_REACH / 2)))
+    make_object("wall_cone", bm, mat, smooth=True)
+
+
 def build_spikes() -> None:
     reset_scene()
-    build_floor_plate(material("STEEL_DARK", roughness=0.55, metallic=0.6))
-    build_floor_cone(material("STEEL_LIGHT", roughness=0.35, metallic=0.35))
+    steel_dark = material("STEEL_DARK", roughness=0.55, metallic=0.6)
+    steel_light = material("STEEL_LIGHT", roughness=0.35, metallic=0.35)
+    build_floor_plate(steel_dark)
+    build_floor_cone(steel_light)
+    build_wall_frame(steel_dark)
+    build_wall_cone(steel_light)
     export_glb(OUT)
 
 

@@ -58,6 +58,15 @@ export const fx = section(
     /** Dust spawn height, and the lowest a particle centre may fall to (just above the floor), m. */
     dustY: 0.08,
     floorY: 0.03,
+    /**
+     * A wall spike's telegraph dust (M2 ticket 14, the spike look prototype's code): it falls
+     * from just above each slot's cones, across this much of the slot either side, m, drifting
+     * into the corridor at min–max m/s, under this gravity, m/s².
+     */
+    wallDustSpread: 0.4,
+    wallDustDriftMin: 0.05,
+    wallDustDriftMax: 0.25,
+    wallDustGravity: 3,
     /** Death camera shake (v2 `shake(120, 0.003)`; the chest's is 0.004 → 0.12 m). */
     deathShakeAmplitude: 0.09,
     deathShakeMs: 120,
@@ -105,6 +114,10 @@ export const fx = section(
     dustSandShare: [0, 1, 0.05],
     dustY: [0, 1, 0.01],
     floorY: [0, 1, 0.01],
+    wallDustSpread: [0, 1, 0.01],
+    wallDustDriftMin: [0, 1, 0.01],
+    wallDustDriftMax: [0, 1, 0.01],
+    wallDustGravity: [0, 10, 0.1],
     deathShakeAmplitude: [0, 0.5, 0.005],
     deathShakeMs: [0, 500, 5],
     deathShakeCyclesX: [0, 8, 0.5],
