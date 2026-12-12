@@ -3,14 +3,15 @@ import type { Bone, Material, Mesh, Object3D, SkinnedMesh } from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import palette from '@render/palette.json';
-import { parseModel } from './support/glb';
+import { decodePng, modelBytes, parseModel, pngSize, readGlb } from './support/glb';
 
 /** The character contract (m2 ticket 16, map tickets 04 and 10) on the committed mummy GLB. */
 const MUMMY_MODEL = 'characters/mummy';
 
 let gltf: GLTF;
 beforeAll(async () => {
-  gltf = await parseModel(MUMMY_MODEL);
+  // Node can't decode the normal map; its pixels are read with readGlb below.
+  gltf = await parseModel(MUMMY_MODEL, { skipTextures: true });
   gltf.scene.updateMatrixWorld(true);
 });
 
@@ -147,5 +148,78 @@ describe('mummy GLB', () => {
     const claws = slotBounds('BONE');
     expect(claws.max.z).toBeGreaterThan(0.5);
     expect(claws.max.z).toBeLessThan(0.58);
+  });
+
+  describe('fidelity pass (ticket 18): greyscale normal detail only', () => {
+    const glb = () => readGlb(modelBytes(MUMMY_MODEL));
+    const DETAILED = ['BONE', 'LINEN', 'LINEN_DARK'];
+    const byName = () => {
+      const { materials } = glb().json;
+      return Object.fromEntries(materials.map((m) => [(m as { name: string }).name, m] as const));
+    };
+
+    it('gives the linen and bone slots one shared tangent-space normal map', () => {
+      const { textures, images } = glb().json as unknown as {
+        textures: { source: number }[];
+        images: unknown[];
+      };
+      const mats = byName();
+      const sources = new Set(
+        DETAILED.map((name) => textures[mats[name]?.normalTexture?.index ?? -1]?.source),
+      );
+      expect(sources.size).toBe(1);
+      expect([...sources][0]).toBeTypeOf('number');
+      expect(images).toHaveLength(1);
+    });
+
+    it('paints no colour: no base colour, emissive, ORM or occlusion texture anywhere', () => {
+      for (const [name, m] of Object.entries(byName())) {
+        const mat = m as typeof m & { emissiveTexture?: unknown };
+        expect(mat.pbrMetallicRoughness?.baseColorTexture, name).toBeUndefined();
+        expect(mat.pbrMetallicRoughness?.metallicRoughnessTexture, name).toBeUndefined();
+        expect(mat.occlusionTexture, name).toBeUndefined();
+        expect(mat.emissiveTexture, name).toBeUndefined();
+      }
+    });
+
+    it('leaves the eyes, eye rings and sockets smooth (no normal map)', () => {
+      const mats = byName();
+      for (const name of ['CURSE', 'CURSE_DARK', 'INK'])
+        expect(mats[name]?.normalTexture, name).toBeUndefined();
+    });
+
+    it('bakes a square power-of-two map of at most 1024 px, mostly facing out, with relief', () => {
+      const g = glb();
+      const index = byName()['LINEN']?.normalTexture?.index ?? -1;
+      const png = g.textureImage(index);
+      const { width, height } = pngSize(png);
+      expect(width).toBe(height);
+      expect(Math.log2(width) % 1).toBe(0);
+      expect(width).toBeLessThanOrEqual(1024);
+      const { data } = decodePng(png);
+      const n = width * height;
+      let sx = 0;
+      let sy = 0;
+      let sz = 0;
+      let sxx = 0;
+      for (let i = 0; i < n; i++) {
+        const x = (data[i * 4] ?? 0) / 255;
+        sx += x;
+        sy += (data[i * 4 + 1] ?? 0) / 255;
+        sz += (data[i * 4 + 2] ?? 0) / 255;
+        sxx += x * x;
+      }
+      // Tangent space: the mean normal is close to +Z (128, 128, 255) ...
+      expect(sx / n).toBeCloseTo(0.5, 1);
+      expect(sy / n).toBeCloseTo(0.5, 1);
+      expect(sz / n).toBeGreaterThan(0.9);
+      // ... and the weave and creases bend it: not a flat map.
+      expect(Math.sqrt(sxx / n - (sx / n) ** 2)).toBeGreaterThan(0.02);
+    });
+
+    it('carries UVs for the map', () => {
+      for (const m of all<SkinnedMesh>(gltf.scene, (o) => (o as SkinnedMesh).isSkinnedMesh))
+        expect(m.geometry.getAttribute('uv'), m.name).toBeDefined();
+    });
   });
 });

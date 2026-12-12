@@ -31,7 +31,7 @@ import { parseModel } from './support/glb';
 
 let gltf: GLTF;
 beforeAll(async () => {
-  gltf = await parseModel(MUMMY_MODEL);
+  gltf = await parseModel(MUMMY_MODEL, { skipTextures: true });
 });
 const view = (opts: MummiesViewOptions = {}) =>
   createMummiesView(
