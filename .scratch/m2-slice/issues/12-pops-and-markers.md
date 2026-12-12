@@ -10,7 +10,7 @@ Spec: [Milestone 2, spikes, dual keys and the first mummy](../spec.md)
 
 **Blocked by:** 11
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Unit tests: `edgePlacement`, including the behind-camera flip; the marker rule (aware and off-screen → marker; patrol → none; hand-over in frame); pop timing, with reduced motion
 - [x] The layering test passes (no three.js or `@render` in `src/ui`)
@@ -22,3 +22,4 @@ Spec: [Milestone 2, spikes, dual keys and the first mummy](../spec.md)
   - **Wiring** (`main.ts`): `createPointProjector(camera)` → `{ ndcX, ndcY, behind }` (behind = camera-space z ≥ 0; it refreshes the camera's world matrix first, since the rig's `lookAt` doesn't), `canvasRect()` = the `#game` container's rect, the timing as getters over `look.mummy.pop*` and the new `look.hud.edgeInset`/`edgeSize` (34/34; in `hud`, not `mummy`, so the pinned map-ticket-10 preset in `look.test.ts` stays verbatim), `levels` clears pops on build, `marks.update(timeMs)` runs after the camera and the mummy view in `sync`. `__game.marks` exposed.
   - **View** (`src/render/mummies.ts`, a small additive change): `anchors(index)` → `{ head, eyes }` of a mummy drawn alive this frame (null otherwise). The capsule's crown is `look.mummy.height`, eyes `EYE_DROP` = 0.15 m below (map ticket 08's 1.95 m on 2.1 m). **For ticket 17:** keep `anchors(index)` on the model view and feed it the real head and eye positions.
   - **Tests:** `tests/unit/mummy-marks.test.ts` (11: placement incl. the diagonal and the behind flip, the marker rule incl. patrol/return/dead/hand-over, pop timing incl. reduced motion), plus an anchors test in `mummies-view.test.ts`. E2e `tests/e2e/mummy-marks.spec.ts` on `LEVEL_4`: the alert's "!" pop is in the canvas's upper half and gone after `popMs`; with `look.camera.fov` narrowed to 3° the chasing mummy's "!" marker sits 34 px inside a canvas edge, and with the lens back it hides (hand-over). No existing test expectations changed. **Results** after merging `main`: `pnpm check` 669 unit tests pass (1 skipped); full `test:e2e` through the lock 68 passed, 8 skipped, none failed. The log has two `[rig-guard]` programs 33 → 34 lines, both straight after `post-identity.spec.ts` builds M1's legacy chain (`legacyPost()` compiles one extra program; that spec doesn't check the guard). The pops and markers are DOM-only and add no program; `mummy.spec.ts`'s programs-at-baseline checks still pass.
+- 2026-12-12: Resolved. Merged into `main` (c20620c). On `main`: `pnpm check` (680 unit tests) and `pnpm test:e2e` (68/76 passed, 8 skipped) pass.
