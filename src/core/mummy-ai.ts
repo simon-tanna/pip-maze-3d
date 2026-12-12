@@ -69,7 +69,7 @@ export interface MummyContext {
   isLiveForMummy(col: number, row: number): boolean;
   /** `tileKey` tiles a mummy never enters: `tilesWithin(map, start, SPAWN_SAFE_RADIUS)`. */
   safeZone: ReadonlySet<string>;
-  /** Called on every landing, inside `tick` (v2's `onStep`). It may `kill()` the mummy. */
+  /** Called on every landing, inside `tick` (v2's `onStep`). It may `kill(atMs)` the mummy. */
   onLand?(mummy: Mummy, atMs: number): void;
   /** Called on every state entry after creation (the mummy starts in `patrol`). */
   onState?(state: MummyState, atMs: number): void;
@@ -88,10 +88,16 @@ export interface Mummy {
   readonly dead: boolean;
   /** Advance to `levelMs`: a landing (if due), then the state's period (if due). */
   tick(levelMs: number): void;
-  /** World XZ centre at `levelMs`, mid-step included (the same `stepPosition` as the hero). */
+  /**
+   * World XZ centre at `levelMs`, mid-step included (the same `stepPosition` as the hero).
+   * Once dead, the spot where it died, whatever `levelMs`.
+   */
   position(levelMs: number): WorldXZ;
-  /** Stop for good: a dead mummy never ticks, lands or changes state again. */
-  kill(): void;
+  /**
+   * Stop for good at `atMs`: a dead mummy never ticks, lands, changes state or moves again
+   * (`position` freezes at `position(atMs)`, mid-step included).
+   */
+  kill(atMs: number): void;
 }
 
 const TIME_EPSILON = 1e-6;
@@ -217,6 +223,8 @@ export function createMummy(trap: MummyTrap, ctx: MummyContext): Mummy {
     }
   };
 
+  let deathSpot: WorldXZ | null = null;
+
   const self: Mummy = {
     get col() {
       return col;
@@ -250,10 +258,13 @@ export function createMummy(trap: MummyTrap, ctx: MummyContext): Mummy {
       if (!step) boundary(levelMs);
     },
     position(levelMs) {
+      if (deathSpot) return { ...deathSpot };
       if (!step) return stepPosition({ col, row }, { col, row }, 1);
       return stepPosition(step.from, step.to, (levelMs - step.startMs) / step.durationMs);
     },
-    kill() {
+    kill(atMs) {
+      if (dead) return;
+      deathSpot = self.position(atMs);
       dead = true;
     },
   };

@@ -151,6 +151,8 @@ describe('mummy deaths', () => {
     const [d] = g.of('mummyDied');
     expect(d?.e).toMatchObject({ index: 0, cause: 'floorSpike', atMs: expect.closeTo(800, 6) });
     expect(d?.e.position.x).toBeCloseTo(22, 6); // halfway from (10,1) to (11,1)
+    // It crumbles where it died: the drawn position never slides on to (11,1).
+    expect(g.sim.mummyPosition(0, 0)).toEqual(d?.e.position);
   });
 
   it('a dead mummy stops: no more states or steps, and its position stays put', () => {

@@ -461,7 +461,7 @@ export function createSim({
   };
   const killMummy = (index: number, m: Mummy, cause: SimEvents['mummyDied']['cause']) => {
     const t = levelMs();
-    m.kill();
+    m.kill(t);
     emit('mummyDied', { index, atMs: t, position: m.position(t), cause });
   };
   /** A surviving mummy landing re-checks the hero against flames only (v2's `checkHazards`). */
