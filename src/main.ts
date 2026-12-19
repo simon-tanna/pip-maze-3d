@@ -300,7 +300,7 @@ async function boot(shell: Shell): Promise<void> {
     fx.mummyDust(e.position, sim.timeAt(0)); // the crumble's dust, on the FX clock
   });
   const cameraRig = createCameraRig(camera);
-  // Writes over the rig's pose in the shell's states (no state has a move until ticket 11).
+  // Writes over the rig's pose in the shell's states (the title shot, the crane).
   const shellCamera = createShellCamera(camera);
 
   const hud = createHud({
@@ -404,6 +404,7 @@ async function boot(shell: Shell): Promise<void> {
     sinceMs: 0,
     hero: { x: 0, z: 0 },
     rig: { position: camera.position, focus: cameraRig.focus },
+    entersTo: null,
     reduced: false,
   };
   /** Bring every view and the camera to `alpha`, without drawing. */
@@ -420,6 +421,7 @@ async function boot(shell: Shell): Promise<void> {
     shellShot.state = machine.state;
     shellShot.t = timeMs;
     shellShot.sinceMs = director.stateSinceMs;
+    shellShot.entersTo = director.entersTo;
     shellShot.hero = h.position;
     shellShot.rig.focus = cameraRig.focus;
     shellShot.reduced = reducedMotion.matches;
@@ -502,6 +504,8 @@ async function boot(shell: Shell): Promise<void> {
   });
   const titleScreen = createTitleScreen(overlay, {
     descend: () => void director.descend(),
+    // Read on show, so after `confirmPlayer`'s commit.
+    player: () => ({ name: activeName, gold: balance() }),
     timing: look.shell,
     reducedMotion: () => reducedMotion.matches,
   });
@@ -513,8 +517,9 @@ async function boot(shell: Shell): Promise<void> {
     else if (to === 'title') {
       playerScreen.hide();
       titleScreen.show();
-    } else if (to === 'descending') titleScreen.hide();
-    else if (to === 'win') win.show({ final: director.final });
+    } else if (to === 'descending') {
+      titleScreen.leave(); // the text fades as the crane starts
+    } else if (to === 'win') win.show({ final: director.final });
     else if (to === 'closing') win.hide();
     else if (to === 'building') screens.hide();
     else if (to === 'failed') {
