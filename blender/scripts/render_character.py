@@ -6,6 +6,8 @@ and the Khronos PBR Neutral view transform (the game's NeutralToneMapping):
   * <prefix>-front / -three-quarter / -side / -back: a studio turnaround on CREAM, lit by
     a SAND key from the upper left, an AMBIENT world fill and nothing warm;
   * <prefix>-walk: one walk cycle side-on in eight frames, left to right;
+  * <prefix>-win: for a character with a `win` clip (Pip), one cycle of it from the front,
+    left to right (frame 0 first: the pose reduced motion holds);
   * <prefix>-game: the full 1920x1080 frame from the in-game camera (look.camera: 7 m
     back, 15.7 m up, 57 deg vertical fov, so about a 66 deg pitch) over a FLOOR plane,
     lit like the chamber: a SAND key from the north-west at 57.5 deg, an AMBIENT /
@@ -46,7 +48,9 @@ from lib.paths import REPO_ROOT  # noqa: E402
 # Turnaround yaw of the character (degrees about +Z) per shot; the camera stays on the -Y side.
 TURNAROUND = {"front": 0.0, "three-quarter": 35.0, "side": 90.0, "back": 180.0}
 SHOTS = (*TURNAROUND, "walk", "game", "game-zoom", "pair", "pair-zoom")
-WALK_STRIP = 8  # frames of one walk cycle in the strip (Pip's 16-frame walk: every other frame)
+STRIP_FRAMES = 8  # at least this many frames per strip (Pip: every other frame; walk 8, win 11)
+# Clip strips (clip: turnaround view); a strip is rendered only if the character has the clip.
+STRIPS = {"walk": "side", "win": "front"}
 TURNTABLE_HEIGHT = 1.5  # the turntable frames Pip's 1.5 m; a taller character pulls it back
 DEFAULT_OUT = REPO_ROOT / "docs" / "art" / "m2"
 
@@ -258,8 +262,9 @@ def render_all(
 ) -> dict:
     """Render every shot in SHOTS of character `name` to out_dir/<prefix>-<shot>.png.
 
-    Returns measurements: the character's height in the 1080p game shot, and both
-    characters' projected bounds in the pair shot (camera-normalised, y up).
+    Returns measurements: the character's height in the 1080p game shot, both characters'
+    projected bounds in the pair shot (camera-normalised, y up), and the clip strips
+    rendered (`strips`).
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
@@ -267,6 +272,27 @@ def render_all(
         _stash(partner, stash)  # first: the main build starts from a fresh scene
         arm, mesh = _builder(name)()
         return _render_shots(arm, mesh, stash, out_dir, prefix, scale, samples)
+
+
+def _strip(scene, cam, arm, clip: str, view: str, out_dir: Path, prefix: str) -> None:
+    """One cycle of `clip` in at least STRIP_FRAMES frames from the turnaround `view`, left
+    to right in out_dir/<prefix>-<clip>.png."""
+    arm.rotation_euler = (0.0, 0.0, math.radians(TURNAROUND[view]))
+    idle = arm.animation_data.action
+    act = bpy.data.actions[clip]
+    arm.animation_data.action = act
+    start, end = (round(f) for f in act.frame_range)
+    frames = []
+    for f in range(start, end, max(1, (end - start) // STRIP_FRAMES)):
+        scene.frame_set(f)
+        path = out_dir / f"{prefix}-{clip}-{f:02d}.png"
+        _render(scene, cam, path)
+        _composite(path, "CREAM")
+        frames.append(path)
+    _tile(frames, out_dir / f"{prefix}-{clip}.png")
+    arm.animation_data.action = idle
+    scene.frame_set(0)
+    arm.rotation_euler = [0.0, 0.0, 0.0]
 
 
 def _render_shots(arm, mesh, stash: Path, out_dir: Path, prefix: str, scale, samples) -> dict:
@@ -288,24 +314,13 @@ def _render_shots(arm, mesh, stash: Path, out_dir: Path, prefix: str, scale, sam
         _render(scene, cam, path)
         _composite(path, "CREAM")
 
-    # Walk strip: one cycle side-on, frames left to right, on the same backdrop.
-    arm.rotation_euler = (0.0, 0.0, math.radians(TURNAROUND["side"]))
-    idle = arm.animation_data.action
-    walk = bpy.data.actions["walk"]
-    arm.animation_data.action = walk
-    start, end = (round(f) for f in walk.frame_range)
+    # Clip strips: one cycle of each, frames left to right, on the same backdrop. The walk
+    # side-on; a character with a `win` clip (Pip, m3 ticket 14) also gets it facing the
+    # camera, as the game shows it (south).
     scene.render.resolution_x, scene.render.resolution_y = 384, 512
-    frames = []
-    for f in range(start, end, max(1, (end - start) // WALK_STRIP)):
-        scene.frame_set(f)
-        path = out_dir / f"{prefix}-walk-{f:02d}.png"
-        _render(scene, cam, path)
-        _composite(path, "CREAM")
-        frames.append(path)
-    _tile(frames, out_dir / f"{prefix}-walk.png")
-    arm.animation_data.action = idle
-    scene.frame_set(0)
-    arm.rotation_euler = [0.0, 0.0, 0.0]
+    strips = [clip for clip in STRIPS if clip in bpy.data.actions]
+    for clip in strips:
+        _strip(scene, cam, arm, clip, STRIPS[clip], out_dir, prefix)
     bpy.data.objects.remove(key)
 
     # Game camera: the chamber rig over a FLOOR plane.
@@ -344,6 +359,7 @@ def _render_shots(arm, mesh, stash: Path, out_dir: Path, prefix: str, scale, sam
         "game_height_px_1080": (bounds[3] - bounds[1]) * 1080,
         "pair_character_ndc": far,
         "pair_partner_ndc": near,
+        "strips": strips,
     }
 
 
@@ -370,4 +386,5 @@ if __name__ == "__main__":
     name, out_dir, prefix, partner = _parse(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else [])
     report = render_all(name, out_dir, prefix, partner=partner)
     print(f"[render] {name} is {report['game_height_px_1080']:.0f} px tall at 1080p")
-    print(f"[render] wrote {', '.join(SHOTS)} to {out_dir}/{prefix}-*.png")
+    shots = (*SHOTS, *(c for c in report["strips"] if c not in SHOTS))
+    print(f"[render] wrote {', '.join(shots)} to {out_dir}/{prefix}-*.png")
