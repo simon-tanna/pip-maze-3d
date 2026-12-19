@@ -9,7 +9,7 @@ import { resolveLastLevel, resolveRun } from '@core/run-seed';
 import type { RunStart } from '@core/run-seed';
 import { bindKeyboard, bindRestart } from '@game/keyboard';
 import { createFixedLoop } from '@game/loop';
-import { createSession, createSim, HIT_STOP } from '@game/sim';
+import { createRunTally, createSim, HIT_STOP } from '@game/sim';
 import { createDirector, createGameState } from '@game/state';
 import type { GameState } from '@game/state';
 import { BLADE_MODEL } from '@render/blade-kit';
@@ -17,6 +17,8 @@ import { createBladesView } from '@render/blades';
 import { createSpikesView } from '@render/spikes';
 import { SPIKE_MODEL } from '@render/spike-kit';
 import { createCameraRig } from '@render/camera-rig';
+import { createShellCamera } from '@render/shell-camera';
+import type { ShellShot } from '@render/shell-camera';
 import { createChamberView } from '@render/chamber';
 import { CHAMBER_KIT } from '@render/chamber-kit';
 import { createDecorView, DECOR_MODEL } from '@render/decor';
@@ -208,11 +210,11 @@ async function boot(shell: Shell): Promise<void> {
     ]);
   screens.hide(); // the iris stays shut until the first chamber is built
 
-  const session = createSession();
+  const tally = createRunTally();
   // No level yet: the director generates level 0 once, on its first `building`.
   const sim = createSim({
     machine,
-    session,
+    tally,
     // Hit-stop on a key pickup, capped under reduced motion.
     hitStopTicks: () => (reducedMotion.matches ? HIT_STOP.reducedTicks : HIT_STOP.keyTicks),
   });
@@ -250,6 +252,8 @@ async function boot(shell: Shell): Promise<void> {
     fx.mummyDust(e.position, sim.timeAt(0)); // the crumble's dust, on the FX clock
   });
   const cameraRig = createCameraRig(camera);
+  // Writes over the rig's pose in the shell's states (no state has a move until ticket 11).
+  const shellCamera = createShellCamera(camera);
 
   const hud = createHud({
     root: hudLayer,
@@ -258,7 +262,7 @@ async function boot(shell: Shell): Promise<void> {
     keys: () => sim.snapshot().keys,
     timing: look.hud,
     reducedMotion: () => reducedMotion.matches,
-    coins: session.coins,
+    coins: tally.coins,
   });
   sim.on('coin', (e) => hud.coin(e));
   sim.on('key', (e) => hud.key(e));
@@ -341,6 +345,18 @@ async function boot(shell: Shell): Promise<void> {
   const devFrame: (() => void)[] = [];
   /** The camera shake this frame: the chest's and the death's, summed. */
   const shake = { x: 0, y: 0 };
+  /**
+   * The shell camera's input, refilled each frame. `rig.position` is the camera's own, read
+   * right after the rig posed it: a move that keeps a pose copies it.
+   */
+  const shellShot: ShellShot = {
+    state: machine.state,
+    t: 0,
+    sinceMs: 0,
+    hero: { x: 0, z: 0 },
+    rig: { position: camera.position, focus: cameraRig.focus },
+    reduced: false,
+  };
   /** Bring every view and the camera to `alpha`, without drawing. */
   const sync = (alpha: number) => {
     const h = heroFrame(sim, alpha);
@@ -351,6 +367,14 @@ async function boot(shell: Shell): Promise<void> {
     shake.x = chestShake.x + deathShake.x;
     shake.y = chestShake.y + deathShake.y;
     cameraRig.update(h.position, h.facing, timeMs, shake);
+    // Immediately after the rig, so every projector below sees the final pose.
+    shellShot.state = machine.state;
+    shellShot.t = timeMs;
+    shellShot.sinceMs = director.stateSinceMs;
+    shellShot.hero = h.position;
+    shellShot.rig.focus = cameraRig.focus;
+    shellShot.reduced = reducedMotion.matches;
+    shellCamera.update(shellShot);
     scene.environmentIntensity = look.lights.envIntensity;
     chamber.update();
     decor.update();
@@ -403,6 +427,7 @@ async function boot(shell: Shell): Promise<void> {
     run,
     drawSeed,
     reducedMotion: () => reducedMotion.matches,
+    shellTiming: () => look.shell,
     ...(lastLevel === undefined ? {} : { lastLevel }),
     // A level that lost its wall spikes to the fairness check fails dev, warns in production.
     dev: import.meta.env.DEV,
@@ -411,7 +436,7 @@ async function boot(shell: Shell): Promise<void> {
   });
 
   machine.onChange((to) => {
-    if (to === 'ended') screens.ended(session.coins);
+    if (to === 'ended') screens.ended(tally.coins);
     else if (to === 'building') screens.hide();
     else if (to === 'playing' && document.body.dataset['ready'] === undefined) {
       document.body.dataset['ready'] = 'true'; // e2e waits on this
@@ -500,6 +525,7 @@ async function boot(shell: Shell): Promise<void> {
         fx,
         damageFlash,
         cameraRig,
+        shellCamera,
         sim: createDevSim(sim, loop, director),
       },
     });

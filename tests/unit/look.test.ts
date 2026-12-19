@@ -38,6 +38,38 @@ describe('look', () => {
     expect(look.lights.poolSlots).toBe(6);
   });
 
+  it('holds the shell preset (map ticket 05, the spec’s Look → look/shell.ts) whole', () => {
+    expect({ ...look.shell }).toEqual({
+      titleUp: 16,
+      titleBack: 10,
+      titleSide: 5,
+      titleDrift: 3,
+      titleDriftS: 24,
+      craneMs: 900,
+      pushBack: 2.4,
+      pushUp: 7.5,
+      pushLookY: 0.8,
+      pushMs: 700,
+      raySize: 5.5,
+      glowScale: 0.45,
+      rayGain: 0.55,
+      raySpinS: 40,
+      rayFadeMs: 400,
+      glowGain: 2.4,
+      centreLift: 0.9,
+      behindPip: 0.6,
+      playerLockMs: 200,
+      titleLockMs: 200,
+      winLockMs: 200,
+      finalLockMs: 1000,
+      textFadeMs: 260,
+      pulseMs: 700,
+      pulseMin: 0.35,
+      winCrossfadeMs: 250,
+    });
+    expect(lookSections().map((s) => s.name)).toContain('shell');
+  });
+
   it('holds the spike look preset (map ticket 07), less the rejected floor decal', () => {
     expect({ ...look.spike }).toEqual({
       floorHeight: 1.25,

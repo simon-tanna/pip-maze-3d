@@ -3,7 +3,7 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { instantiateCharacter } from '@assets/models';
 import { tileToWorld } from '@core/grid';
-import { createSession, createSim, DEATH_TIMING, TICK_MS } from '@game/sim';
+import { createRunTally, createSim, DEATH_TIMING, TICK_MS } from '@game/sim';
 import { createGameState } from '@game/state';
 import { createCameraRig } from '@render/camera-rig';
 import { createHeroView, facingYaw, heroFrame, HERO_MODEL } from '@render/hero';
@@ -30,7 +30,7 @@ function setup() {
     map: MAP,
     machine,
     pickups: { coins: [], key: { col: 3, row: 1 }, key2: null },
-    session: createSession(),
+    tally: createRunTally(),
     flames: [{ tile: FLAME, phase: 1000 }],
   });
   machine.go('building');

@@ -53,7 +53,7 @@ _Avoid_: dies (fine in casual speech; crumble names the mummy's death specifical
 **Lure**: drawing a chasing mummy across a hazard so the hazard kills it. Mummies don't avoid blades at all, and they avoid flames and spikes only while those are live.
 _Avoid_: bait, kite
 
-**Pickup**: a key, coin or chest. The hero collects it by landing on its tile. Only pickups are gold.
+**Pickup**: a key, coin or chest. The hero collects it by landing on its tile. Only pickups are gold, and what counts as the treasure: the Win's gold (its rays, its glow and an ordinary Win's headline) and the shell's gold figures shown in gold (the Title's `Name · N GOLD`, the Final Win's tally).
 _Avoid_: item, collectible, loot
 
 **Decor**: purely visual props (bones, rubble, pots, moss) scattered on plain floor beside walls. Placed by the seed, never on a hazard, pickup or the critical path, and never affects play.

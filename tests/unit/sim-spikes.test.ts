@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Flame, Spike } from '@core/hazards';
-import { createSession, createSim, TICK_MS } from '@game/sim';
+import { createRunTally, createSim, TICK_MS } from '@game/sim';
 import type { SimEvents } from '@game/sim';
 import { createGameState } from '@game/state';
 
@@ -35,7 +35,7 @@ function setup({ spikes = [] as Spike[], flames = [] as Flame[] } = {}) {
     map: MAP,
     machine,
     pickups: { coins: [], key: KEY, key2: null },
-    session: createSession(),
+    tally: createRunTally(),
   });
   machine.go('building');
   sim.load({ map: MAP, coins: [], key: KEY, key2: null, flames, spikes });

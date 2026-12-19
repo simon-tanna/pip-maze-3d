@@ -9,7 +9,7 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { instantiateCharacter } from '@assets/models';
 import type { WorldXZ } from '@core/grid';
-import { createSession, createSim, DEATH_TIMING } from '@game/sim';
+import { createRunTally, createSim, DEATH_TIMING } from '@game/sim';
 import type { DeathCause } from '@game/sim';
 import { createGameState } from '@game/state';
 import {
@@ -195,7 +195,7 @@ describe('heroFrame carries the death cause', () => {
       ],
       machine,
       pickups: { coins: [], key: { col: 3, row: 1 }, key2: null },
-      session: createSession(),
+      tally: createRunTally(),
       flames: [{ tile: { col: 2, row: 1 }, phase: 1000 }],
     });
     machine.go('building');

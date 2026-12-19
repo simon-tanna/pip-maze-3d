@@ -3,7 +3,7 @@
  * post chain never touches it. It reacts to simulation events that `main.ts` forwards;
  * it never reads the scene and never imports three.js: `project(world)` is injected.
  *
- * - Top-left: the "CHAMBER N" title panel, then the coin panel (session total).
+ * - Top-left: the "CHAMBER N" title panel, then the coin panel (the run tally's total).
  * - Top-right: 1 or 2 key slots, empty as an `INK` silhouette at 0.75, filled in gold.
  * - Fly-to: on pickup the world position is projected once; a sprite flies to the target
  *   over `flyMs` (cubic in-out). On landing the coin count updates and pops with a "+1",
@@ -48,7 +48,7 @@ export interface HudOptions {
   /** Live tunables (`look.hud`), read when an animation starts. */
   timing: HudTiming;
   reducedMotion(): boolean;
-  /** The session coin total at boot. */
+  /** The run tally's coin total at boot. */
   coins: number;
 }
 

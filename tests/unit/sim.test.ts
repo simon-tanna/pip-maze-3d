@@ -198,7 +198,7 @@ describe('loading the next level', () => {
     expect(sim.keyVisible(0)).toBe(true);
   });
 
-  it('keeps the session coins and the clock, and the new level plays', () => {
+  it('keeps the run tally’s coins and the clock, and the new level plays', () => {
     const machine = createGameState();
     const sim = createSim({ map: LEVEL_A.map, machine, pickups: LEVEL_A });
     machine.go('building');

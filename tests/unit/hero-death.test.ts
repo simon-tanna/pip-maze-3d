@@ -2,7 +2,7 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { instantiateCharacter } from '@assets/models';
 import { tileToWorld } from '@core/grid';
-import { createSession, createSim, DEATH_TIMING } from '@game/sim';
+import { createRunTally, createSim, DEATH_TIMING } from '@game/sim';
 import { createGameState } from '@game/state';
 import { createHeroView, heroFrame, HERO_MODEL } from '@render/hero';
 import type { HeroFrame } from '@render/hero';
@@ -31,7 +31,7 @@ function killed(reducedMotion = false) {
     map: MAP,
     machine,
     pickups: { coins: [], key: { col: 3, row: 1 }, key2: null },
-    session: createSession(),
+    tally: createRunTally(),
     flames: [{ tile: FLAME, phase: 1000 }],
   });
   machine.go('building');

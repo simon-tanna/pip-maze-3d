@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AdditiveBlending } from 'three';
 import type { Color, Mesh, ShaderMaterial } from 'three';
 import { tileToWorld } from '@core/grid';
-import { createSession, createSim, DEATH_TIMING } from '@game/sim';
+import { createRunTally, createSim, DEATH_TIMING } from '@game/sim';
 import type { Sim } from '@game/sim';
 import { createGameState } from '@game/state';
 import { createFx, FX_CAPACITY } from '@render/fx';
@@ -23,7 +23,7 @@ function setup({ seed = 7, reducedMotion = false } = {}) {
     map: MAP,
     machine,
     pickups: { coins: [{ col: 2, row: 1 }], key: { col: 3, row: 1 }, key2: null },
-    session: createSession(),
+    tally: createRunTally(),
     flames: [{ tile: { col: 4, row: 1 }, phase: 1000 }],
   });
   machine.go('building');

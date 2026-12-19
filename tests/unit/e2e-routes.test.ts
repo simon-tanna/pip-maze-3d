@@ -26,6 +26,7 @@ import {
   routeMoves,
   walkOps,
   withLast,
+  withShellOff,
 } from '../e2e/fixtures/routes';
 import type { Move, Route } from '../e2e/fixtures/routes';
 
@@ -140,6 +141,13 @@ describe('shared e2e routes', () => {
   it('withLast adds the dev ?last=N to a route’s query or an unpinned one', () => {
     expect(withLast(LEVEL_0, 1)).toBe('?seed=42&level=0&last=1');
     expect(withLast('', 1)).toBe('?last=1');
+  });
+
+  it('withShellOff adds the dev ?shell=off to a route’s query, a raw one or an unpinned one, once', () => {
+    expect(withShellOff(LEVEL_0)).toBe('?seed=42&level=0&shell=off');
+    expect(withShellOff('')).toBe('?shell=off');
+    expect(withShellOff(withLast(LEVEL_0, 4))).toBe('?seed=42&level=0&last=4&shell=off');
+    expect(withShellOff(withShellOff(LEVEL_0))).toBe('?seed=42&level=0&shell=off');
   });
 
   it('level 3: keyToFlame walks from key 1 to beside a flame, crossing nothing, and its step lands on it', () => {

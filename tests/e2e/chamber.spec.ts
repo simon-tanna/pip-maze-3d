@@ -3,6 +3,7 @@ import type { ConsoleMessage, Page } from '@playwright/test';
 import palette from '../../src/render/palette.json' with { type: 'json' };
 import baseline from '../fixtures/generator-baseline.json' with { type: 'json' };
 import { LEVEL_COUNT } from '../../src/core/run-seed';
+import { withShellOff } from './fixtures/routes';
 
 /** Shape of the dev-only `window.__game` handle this spec reads (see src/main.ts). */
 interface DevGame {
@@ -29,7 +30,7 @@ type Win = Window & { __game: DevGame };
 async function boot(page: Page, query = '') {
   const logs: ConsoleMessage[] = [];
   page.on('console', (m) => logs.push(m));
-  await page.goto(`/${query}`);
+  await page.goto(`/${withShellOff(query)}`);
   await expect(page.locator('body')).toHaveAttribute('data-ready', 'true', { timeout: 20_000 });
   return logs;
 }

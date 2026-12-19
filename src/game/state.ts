@@ -94,6 +94,23 @@ export interface CameraRig {
   resetLag(): void;
 }
 
+/**
+ * The shell's timings, sim ms (spec: State machine and director → Timing), from
+ * `look.shell`. Taken in ticket 07, read from ticket 08 on.
+ */
+export interface ShellTiming {
+  /** `descending`: the crane into play. */
+  craneMs: number;
+  /** Keys refused for this long after entering `player`. */
+  playerLockMs: number;
+  /** Keys refused for this long after entering `title`. */
+  titleLockMs: number;
+  /** Keys refused for this long after entering an ordinary `win`. */
+  winLockMs: number;
+  /** Keys refused for this long after entering the Final Win. */
+  finalLockMs: number;
+}
+
 export interface DirectorOptions {
   machine: GameState;
   sim: Sim;
@@ -104,6 +121,8 @@ export interface DirectorOptions {
   /** Fresh base seeds for unpinned restarts. */
   drawSeed(): number;
   reducedMotion(): boolean;
+  /** The shell's timings (`look.shell`), read live so the dev panel's edits apply. */
+  shellTiming(): ShellTiming;
   /** Level generation (default `generateLevel`). */
   generate?(index: number, seed: number): Level | GeneratedLevel;
   /**
@@ -131,6 +150,12 @@ export interface Director {
   /** Go `failed` (once) and report `error`. */
   fail(error: unknown): void;
   readonly levelIndex: number;
+  /**
+   * The sim time the current state began (0 in `loading`). Stamped by the director's own
+   * `onChange` listener, registered when it's created: listeners added after it (all of
+   * `main.ts`'s) read the new state's stamp. Every timed phase is measured from it.
+   */
+  readonly stateSinceMs: number;
   readonly run: RunStart;
   /** The level being played. */
   readonly level: Level | null;
@@ -151,14 +176,19 @@ export function createDirector(opts: DirectorOptions): Director {
   let precompiled = false;
   /** Building waits for this (the first build's compile; later builds take one tick). */
   let ready = false;
-  /** When the current timed phase began, sim ms. */
-  let phaseAt = 0;
+  /** When the current state began, sim ms. */
+  let stateSinceMs = 0;
+  /** When `leaving`'s iris began to close, sim ms (null before it has). */
+  let closingAt: number | null = null;
   let chestAt: WorldXZ = { x: 0, z: 0 };
-  let closing = false;
 
   const now = () => sim.timeAt(0);
   const irisMs = () => (opts.reducedMotion() ? 0 : TRANSITION_TIMING.irisMs);
-  const elapsed = (ms: number) => now() + EPSILON >= phaseAt + ms;
+  const elapsed = (ms: number, from = stateSinceMs) => now() + EPSILON >= from + ms;
+
+  machine.onChange(() => {
+    stateSinceMs = now();
+  });
 
   const fail = (error: unknown) => {
     if (machine.state === 'failed') return;
@@ -210,13 +240,15 @@ export function createDirector(opts: DirectorOptions): Director {
     sim.input.clear();
     machine.go('leaving');
     chestAt = e.world;
-    phaseAt = now();
-    closing = false;
+    closingAt = null;
   });
 
   return {
     get levelIndex() {
       return levelIndex;
+    },
+    get stateSinceMs() {
+      return stateSinceMs;
     },
     get run() {
       return run;
@@ -245,7 +277,6 @@ export function createDirector(opts: DirectorOptions): Director {
         case 'building':
           if (!ready) break;
           machine.go('entering'); // the sim starts the hazard clock
-          phaseAt = now();
           transition.open(sim.heroPosition(0), irisMs());
           break;
         case 'entering':
@@ -254,16 +285,15 @@ export function createDirector(opts: DirectorOptions): Director {
           machine.go('playing');
           break;
         case 'leaving':
-          if (!closing) {
+          if (closingAt === null) {
             if (!elapsed(TRANSITION_TIMING.chestDelayMs)) break;
-            closing = true;
-            phaseAt = now();
+            closingAt = now();
             transition.close(chestAt, irisMs());
           }
-          if (!elapsed(irisMs())) break;
+          if (!elapsed(irisMs(), closingAt)) break;
           if (levelIndex >= lastLevel) {
             machine.go('ended');
-            if (level) sim.load(level); // keys reset; the session's coins stay
+            if (level) sim.load(level); // keys reset; the run tally's coins stay
           } else build(levelIndex + 1);
           break;
         default:

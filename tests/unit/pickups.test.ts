@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { tileToWorld } from '@core/grid';
 import type { GridPos } from '@core/grid';
-import { createSession, createSim } from '@game/sim';
+import { createRunTally, createSim } from '@game/sim';
 import type { SimEvents } from '@game/sim';
 import { createGameState } from '@game/state';
 
@@ -17,9 +17,9 @@ const TWO_KEYS = { coins: [], key: { col: 3, row: 1 }, key2: { col: 5, row: 1 } 
 
 type Recorded = { type: keyof SimEvents; tile: GridPos };
 
-function playing(pickups: typeof ONE_KEY | typeof TWO_KEYS, session = createSession()) {
+function playing(pickups: typeof ONE_KEY | typeof TWO_KEYS, tally = createRunTally()) {
   const machine = createGameState();
-  const sim = createSim({ map: MAP, machine, pickups, session });
+  const sim = createSim({ map: MAP, machine, pickups, tally });
   machine.go('building');
   machine.go('entering');
   machine.go('playing');
@@ -46,7 +46,7 @@ function playing(pickups: typeof ONE_KEY | typeof TWO_KEYS, session = createSess
       while (sim.snapshot().moving) sim.update();
     }
   };
-  return { sim, events, east, session };
+  return { sim, events, east, tally };
 }
 
 const types = (events: Recorded[]) => events.map((e) => e.type);
@@ -72,13 +72,13 @@ describe('pickups on landing', () => {
     ]);
   });
 
-  it('a coin banks into the session total on landing, once', () => {
-    const { sim, events, east, session } = playing(ONE_KEY);
+  it('a coin banks into the run tally on landing, once', () => {
+    const { sim, events, east, tally } = playing(ONE_KEY);
     east(1);
     expect(types(events)).toEqual(['step', 'landed', 'coin']);
     expect(events[2]?.tile).toEqual({ col: 2, row: 1 });
     expect(sim.snapshot().coins).toBe(1);
-    expect(session.coins).toBe(1);
+    expect(tally.coins).toBe(1);
     expect(sim.coinVisible(0)).toBe(false);
     sim.input.press('west'); // back over the start and onto the coin tile again
     sim.input.release('west');
@@ -87,10 +87,10 @@ describe('pickups on landing', () => {
     expect(sim.snapshot().coins).toBe(1);
   });
 
-  it('the session total survives into a new level’s sim', () => {
-    const session = createSession();
-    playing(ONE_KEY, session).east(1);
-    const next = playing(ONE_KEY, session);
+  it('the run tally survives into a new level’s sim', () => {
+    const tally = createRunTally();
+    playing(ONE_KEY, tally).east(1);
+    const next = playing(ONE_KEY, tally);
     expect(next.sim.snapshot().coins).toBe(1);
   });
 

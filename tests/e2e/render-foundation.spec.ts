@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { HalfFloatType, NeutralToneMapping } from 'three';
+import { withShellOff } from './fixtures/routes';
 
 interface Target {
   samples: number;
@@ -42,7 +43,7 @@ async function boot(page: Page, deviceScaleFactor?: number) {
       mobile: false,
     });
   }
-  await page.goto('/');
+  await page.goto(`/${withShellOff('')}`);
   await expect(page.locator('body')).toHaveAttribute('data-ready', 'true', { timeout: 20_000 });
 }
 

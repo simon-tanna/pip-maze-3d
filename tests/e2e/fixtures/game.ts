@@ -8,6 +8,8 @@
  *     expect((await game.snapshot()).tile).toEqual(LEVEL_0.legs[1].tile);
  *   });
  *
+ * `boot` passes the dev-only `?shell=off` (`withShellOff`) unless `{ shell: true }`, so a
+ * spec boots straight into play, past the Player and Title screens (from ticket 09).
  * `boot` pauses the rAF-driven advance, so the simulation only moves when a spec calls
  * `advance` / `walk`: every run of a spec sees the same ticks. Read anything else off
  * `game.page` with `page.evaluate(() => window.__game…)`.
@@ -16,7 +18,7 @@ import { expect, test as base } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { Dir } from '../../../src/core/grid-input';
 import type { DevSim } from '../../../src/game/dev-sim';
-import { walkOps } from './routes';
+import { walkOps, withShellOff } from './routes';
 import type { Move, Route, WalkOp } from './routes';
 
 export { expect };
@@ -34,8 +36,11 @@ export interface DevGameWindow {
 
 export interface GameDriver {
   readonly page: Page;
-  /** Load `route.query` (or a raw query string), wait for data-ready, then pause the sim. */
-  boot(route?: Route | string, opts?: { paused?: boolean }): Promise<void>;
+  /**
+   * Load `route.query` (or a raw query string), wait for data-ready, then pause the sim.
+   * Adds `?shell=off` unless `shell: true` (the boot then lands on the shell).
+   */
+  boot(route?: Route | string, opts?: { paused?: boolean; shell?: boolean }): Promise<void>;
   snapshot(): Promise<SimSnapshot>;
   press(dir: Dir): Promise<void>;
   release(dir: Dir): Promise<void>;
@@ -74,9 +79,9 @@ function createDriver(page: Page): GameDriver {
 
   return {
     page,
-    async boot(route, { paused = true } = {}) {
+    async boot(route, { paused = true, shell = false } = {}) {
       const query = typeof route === 'string' ? route : (route?.query ?? '');
-      await page.goto(`/${query}`);
+      await page.goto(`/${shell ? query : withShellOff(query)}`);
       await expect(page.locator('body')).toHaveAttribute('data-ready', 'true', {
         timeout: BOOT_TIMEOUT,
       });
