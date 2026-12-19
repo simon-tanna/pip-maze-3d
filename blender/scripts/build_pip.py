@@ -5,8 +5,8 @@ The character contract (3d-slice ticket 06, m1 ticket 10):
     footprint inside 1.2 m; big head, and the hat crown and brim are the silhouette;
   * one armature of 13 snake_case bones (BONES below), every part rigidly weighted to one
     bone (one influence per vertex);
-  * actions `idle` (breathing) and `walk` (one full cycle, two footfalls, bob and squash),
-    each with a fake user; code adds no procedural squash, the clips own the feel;
+  * actions `idle` (breathing), `walk` (one full cycle, two footfalls, bob and squash) and
+    `win` (m3 ticket 14: arms up in a V and a hop; frame 0 holdable), each with a fake user; code adds no procedural squash, the clips own the feel;
   * material slots named after HERO_* palette keys (export_glb rewrites Base Color from
     palette.json).
 
@@ -231,6 +231,47 @@ WALK = {
     "hat": {"rotation_euler": {0: ZERO, 3: [0.08, 0, 0.03], 8: ZERO, 11: [0.08, 0, -0.03], 16: ZERO}},
 }
 
+# M3 ticket 14: the Win. Both arms up in a V (about 1.9 rad out of the A-pose, splayed
+# about 0.2 rad forward), the head up about 0.25 rad, and a hop of about 0.12 m, looping
+# in 22 frames (about 917 ms at 24 fps). Frame 0 is the arms-up pose with the feet down,
+# because reduced motion holds it. A crouch (3) sends Pip up (6) to the peak (10), he
+# lands squashed (17) and recovers into frame 0; the arms dip with the crouch and the
+# landing and reach highest on the way up, the fists shake and the hat lags the hop.
+WIN_RAISE = 1.9
+WIN_SPLAY = 0.2
+WIN_HEAD_UP = 0.25
+WIN_HOP = 0.12
+WIN_FRAMES = 22
+
+
+def _arms(side: float, raise_: float) -> list[float]:
+    """An arm's win rotation: `raise_` out and up (left arm +z), splayed forward (-x)."""
+    return [-WIN_SPLAY, 0.0, side * raise_]
+
+
+WIN = {
+    "root": {
+        "location": {0: ZERO, 3: ZERO, 6: [0, 0.07, 0], 10: [0, WIN_HOP, 0], 14: [0, 0.07, 0], 17: ZERO, WIN_FRAMES: ZERO},
+        "scale": {0: REST, 3: [1.06, 0.92, 1.06], 6: STRETCH, 10: REST, 17: SQUASH, 20: [0.98, 1.03, 0.98], WIN_FRAMES: REST},
+    },
+    "hips": {"location": {0: ZERO, 3: [0, -0.03, 0], 6: ZERO, 17: [0, -0.03, 0], 20: ZERO, WIN_FRAMES: ZERO}},
+    "spine": {"rotation_euler": {0: [-0.06, 0, 0], 3: [0.04, 0, 0], 10: [-0.10, 0, 0], 17: [0.03, 0, 0], WIN_FRAMES: [-0.06, 0, 0]}},
+    "head": {"rotation_euler": {0: [-WIN_HEAD_UP, 0, 0], 3: [-0.18, 0, 0], 10: [-0.30, 0, 0], 17: [-0.18, 0, 0], WIN_FRAMES: [-WIN_HEAD_UP, 0, 0]}},
+    "hat": {"rotation_euler": {0: ZERO, 9: [0.06, 0, 0], 13: [-0.04, 0, 0], 18: [0.05, 0, 0], WIN_FRAMES: ZERO}},
+    "arm_L": {"rotation_euler": {0: _arms(1, WIN_RAISE), 3: _arms(1, 1.75), 7: _arms(1, 2.05), 17: _arms(1, 1.8), WIN_FRAMES: _arms(1, WIN_RAISE)}},
+    "arm_R": {"rotation_euler": {0: _arms(-1, WIN_RAISE), 3: _arms(-1, 1.75), 7: _arms(-1, 2.05), 17: _arms(-1, 1.8), WIN_FRAMES: _arms(-1, WIN_RAISE)}},
+    "hand_L": {"rotation_euler": {0: ZERO, 5: [0, 0.25, 0], 11: [0, -0.25, 0], 16: [0, 0.25, 0], WIN_FRAMES: ZERO}},
+    "hand_R": {"rotation_euler": {0: ZERO, 5: [0, -0.25, 0], 11: [0, 0.25, 0], 16: [0, -0.25, 0], WIN_FRAMES: ZERO}},
+    # In the air the legs swing back a little and the toes point down.
+    "leg_L": {"rotation_euler": {0: ZERO, 6: ZERO, 10: [0.15, 0, 0], 15: ZERO, WIN_FRAMES: ZERO}},
+    "leg_R": {"rotation_euler": {0: ZERO, 6: ZERO, 10: [0.10, 0, 0], 15: ZERO, WIN_FRAMES: ZERO}},
+    "foot_L": {"rotation_euler": {0: ZERO, 6: ZERO, 10: [0.20, 0, 0], 15: ZERO, WIN_FRAMES: ZERO}},
+    "foot_R": {"rotation_euler": {0: ZERO, 6: ZERO, 10: [0.20, 0, 0], 15: ZERO, WIN_FRAMES: ZERO}},
+}
+
+# Pip's clips, exactly: export_glb refuses anything else.
+CLIPS = ("idle", "walk", "win")
+
 
 def build():
     """Build Pip in a fresh scene (export is separate, so tests can break the scene first)."""
@@ -241,6 +282,7 @@ def build():
     arm.animation_data_create()
     idle = action(arm, "idle", IDLE)
     action(arm, "walk", WALK)
+    action(arm, "win", WIN)
     arm.animation_data.action = idle
     bpy.context.scene.frame_set(0)
     return arm, mesh
@@ -248,4 +290,4 @@ def build():
 
 if __name__ == "__main__":
     build()
-    export_glb(OUT, profile="skinned")
+    export_glb(OUT, profile="skinned", clips=CLIPS)

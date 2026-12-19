@@ -1,6 +1,6 @@
 """The skinned export profile fails loudly on every character-contract violation.
 
-Each case builds a character (Pip: build_pip.build, with clips idle and walk; the mummy:
+Each case builds a character (Pip: build_pip.build, with clips idle, walk and win; the mummy:
 build_mummy.build, with its five clips), breaks one rule, and expects export_glb(...,
 profile="skinned", clips=...) to raise ExportContractError without writing a file. The
 unbroken builds must export. Exits non-zero on any failure.
@@ -18,11 +18,11 @@ import bpy  # noqa: E402
 
 import build_mummy  # noqa: E402
 import build_pip  # noqa: E402
-from lib.gltf import CHARACTER_CLIPS, ExportContractError, export_glb  # noqa: E402
+from lib.gltf import ExportContractError, export_glb  # noqa: E402
 
 # name: (builder, the clips its export expects)
 CHARACTERS = {
-    "pip": (build_pip.build, CHARACTER_CLIPS),
+    "pip": (build_pip.build, build_pip.CLIPS),
     "mummy": (build_mummy.build, build_mummy.CLIPS),
 }
 
@@ -107,8 +107,12 @@ def search_without_fake_user(arm, mesh):
     bpy.data.actions["search"].use_fake_user = False
 
 
+def missing_win(arm, mesh):
+    bpy.data.actions.remove(bpy.data.actions["win"])
+
+
 def pip_clips_only(arm, mesh):
-    """The mummy's actions under Pip's clip list (idle, walk) must not export."""
+    """The mummy's actions under Pip's clip list (idle, walk, win) must not export."""
 
 
 BROKEN = [
@@ -125,8 +129,10 @@ BROKEN = [
     empty_slot,
 ]
 
-# Mummy-only breaks: its extra clips, and its five clips checked against Pip's two.
+# Mummy-only breaks: its extra clips, and its five clips checked against Pip's three.
 MUMMY_BROKEN = [missing_alert, renamed_alert, search_without_fake_user]
+# Pip-only breaks: his extra clip (m3 ticket 14).
+PIP_BROKEN = [missing_win]
 
 # Off-palette materials that nothing exported uses: the export must ignore them.
 UNEXPORTED = [helper_off_palette, orphan_off_palette]
@@ -154,7 +160,7 @@ def main() -> None:
     cases = 0
     with tempfile.TemporaryDirectory() as tmp:
         for name, (build, clips) in CHARACTERS.items():
-            breakers = BROKEN + (MUMMY_BROKEN if name == "mummy" else [])
+            breakers = BROKEN + {"mummy": MUMMY_BROKEN, "pip": PIP_BROKEN}[name]
             for i, breaker in enumerate(breakers):
                 out = Path(tmp) / f"{name}_broken_{i}.glb"
                 _expect_refusal(failures, f"{name} {breaker.__name__}", build, breaker, clips, out)
@@ -182,7 +188,7 @@ def main() -> None:
             cases += 1
 
         out = Path(tmp) / "mummy_pip_clips.glb"
-        _expect_refusal(failures, "mummy pip_clips_only", build_mummy.build, pip_clips_only, CHARACTER_CLIPS, out)
+        _expect_refusal(failures, "mummy pip_clips_only", build_mummy.build, pip_clips_only, build_pip.CLIPS, out)
         cases += 1
 
     for f in failures:
