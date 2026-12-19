@@ -14,7 +14,8 @@ Re-run with `pnpm sim:levels` (about 80 s). `LEVELS_OUT=<file>` writes the table
 - **Aware.** `alert`, `chase` or `search` (not `return`).
 - **On screen.** The game's own camera: `createCameraRig` with `look.camera` (fov 57, lag included) on a 16:9 `PerspectiveCamera`, updated every tick from the hero's position and facing. A mummy counts as on screen when its feet, chest (1 m) or eyes (1.95 m) project inside the frustum. Walls are ignored, so this is the frame, not line of sight. M2's readability measurement found 16:9 and 4:3 equivalent for this camera.
 - **"Seeds / time"** in the at-once tables: the share of seeds where it happens at least once, and the share of ticks it holds for.
-- **Candidates for 9–10** (in the test file, never in `LEVEL_CONFIGS`). `targetCrit` and `targetDensity` continue v2's curve exactly: `round(50 + 4.375 i)` and `1.3 + 0.075 i` rounded to 0.01 reproduce levels 0–8 (a test checks this), giving 89 / 1.98 and 94 / 2.05.
+- **Candidate a is now the shipped config** (M3 ticket 02, ADR 0006): levels 9–10 are `LEVEL_CONFIGS[9..10]`, and the harness reads them from there. The numbers below don't change. Candidates b and c stay in the test file as sweep entries only.
+- **Candidates for 9–10**. `targetCrit` and `targetDensity` continue v2's curve exactly: `round(50 + 4.375 i)` and `1.3 + 0.075 i` rounded to 0.01 reproduce levels 0–8 (a test checks this), giving 89 / 1.98 and 94 / 2.05.
   - **a**: linear extrapolation (mummies 6, 7; traps 27, 29; rooms 4, 5; `loopFactor` 0.09, 0.08; patrols 5–6, 6–7).
   - **b**: a, with the mummies held at 5.
   - **c**: a, with the traps held at 25.
