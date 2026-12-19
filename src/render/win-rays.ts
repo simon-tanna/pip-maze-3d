@@ -26,6 +26,7 @@ import {
   SRGBColorSpace,
 } from 'three';
 import type { Quaternion } from 'three';
+import { inWin } from '@game/state';
 import type { MachineState } from '@game/state';
 import { look } from './look';
 import { color, P } from './palette';
@@ -33,9 +34,6 @@ import { warmOnce } from './warm';
 
 /** The rays' wedges (their shape is `look.shell`'s `rayShare` and `rayInner`). */
 export const RAY_COUNT = 14;
-
-/** States the rays show in. */
-const SHOWN: ReadonlySet<MachineState> = new Set<MachineState>(['win', 'closing']);
 
 export interface WinRaysFrame {
   state: MachineState;
@@ -191,7 +189,7 @@ export function createWinRays(): WinRays {
       return tint;
     },
     update(f) {
-      const want = SHOWN.has(f.state);
+      const want = inWin(f.state); // shown through `closing`: the iris closes over them
       if (want && tint === null) reveal(f.final, f.timeMs);
       else if (!want && tint !== null) api.hide();
       if (tint === null) return;

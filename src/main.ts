@@ -11,7 +11,7 @@ import { bindKeyboard, bindShellKeys } from '@game/keyboard';
 import { createFixedLoop } from '@game/loop';
 import { createRunTally, createSim, HIT_STOP } from '@game/sim';
 import { createPlayerDb, memoryStorage, siteStorage } from '@game/player-db';
-import { createDirector, createGameState, hudVisible } from '@game/state';
+import { createDirector, createGameState, hudVisible, inWin } from '@game/state';
 import type { Director, GameState } from '@game/state';
 import { BLADE_MODEL } from '@render/blade-kit';
 import { createBladesView } from '@render/blades';
@@ -423,7 +423,7 @@ async function boot(shell: Shell): Promise<void> {
   const sync = (alpha: number) => {
     const h = heroFrame(sim, alpha);
     const { timeMs } = h;
-    h.winning = machine.state === 'win' || machine.state === 'closing'; // Pip faces south, `win`
+    h.winning = inWin(machine.state); // Pip faces south, `win`
     hero.update(h);
     const chestShake = pickups.shake(timeMs);
     const deathShake = fx.shake(timeMs);

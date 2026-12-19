@@ -17,6 +17,7 @@
 import type { PerspectiveCamera } from 'three';
 import { look } from './look';
 import type { WorldXZ } from '@core/grid';
+import { inShell } from '@game/state';
 import type { EntersTo, MachineState } from '@game/state';
 
 /** A world point, m. */
@@ -161,8 +162,7 @@ export function shellMoves(): ShellMoves {
     // Ticket 11: the title shot and the crane.
     player: titleMove,
     title: titleMove,
-    entering: (shot) =>
-      shot.entersTo === 'player' || shot.entersTo === 'title' ? titleMove(shot) : null,
+    entering: (shot) => (shot.entersTo && inShell(shot.entersTo) ? titleMove(shot) : null),
     descending: (shot) => cranePose(shot, look.shell),
     // Ticket 12: the push-in.
     win: push,
