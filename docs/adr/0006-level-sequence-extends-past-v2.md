@@ -2,11 +2,11 @@
 
 v2's `LEVEL_CONFIGS` ends at index 8 (Chamber 9). By explicit human decision (milestone 3), **two configs are appended: index 9 (Chamber 10) and index 10 (Chamber 11)**, so a run is 11 chambers. This is the first v2 rule this port changes on purpose. Levels 0–8 stay seed-identical to v2. The new configs get harder **through v2's own knobs only**, on v2's 40 × 15 map, with no new mechanic:
 
-| index | mummies | trapCount | rooms | loopFactor | patrolRange | targetCrit | targetDensity |
-| ----- | ------- | --------- | ----- | ---------- | ----------- | ---------- | ------------- |
-| 8 (v2) | 5      | 25        | 4     | 0.1        | 5–6         | 85         | 1.9           |
-| 9     | 6       | 27        | 4     | 0.09       | 5–6         | 89         | 1.98          |
-| 10    | 7       | 29        | 5     | 0.08       | 6–7         | 94         | 2.05          |
+| index  | mummies | trapCount | rooms | loopFactor | patrolRange | targetCrit | targetDensity |
+| ------ | ------- | --------- | ----- | ---------- | ----------- | ---------- | ------------- |
+| 8 (v2) | 5       | 25        | 4     | 0.1        | 5–6         | 85         | 1.9           |
+| 9      | 6       | 27        | 4     | 0.09       | 5–6         | 89         | 1.98          |
+| 10     | 7       | 29        | 5     | 0.08       | 6–7         | 94         | 2.05          |
 
 `trapTypes` is the full set. Every knob continues v2's own progression: `targetCrit` is `round(50 + 4.375 i)` and `targetDensity` is `1.3 + 0.075 i`, the formulas that reproduce levels 0–8. Neither target is reached on a 40 × 15 map (`critLen` falls about 4–6 tiles short), but they keep steering which of the six candidates wins. These numbers are **provisional**: an M3 playtest of levels 8 → 9 → 10 may retune them before the fixture below is pinned.
 
