@@ -1,7 +1,10 @@
 # Glossary
 
-**Level**: one entry in the level sequence, identified by its index and seed. The same index and seed always produce the same level.
+**Level**: one entry in the level sequence, identified by its index and seed. The same index and seed always produce the same level. Players see levels numbered from 1, as chambers ("Chamber 6" is level index 5).
 _Avoid_: stage, round
+
+**Run**: one playthrough from the Title through the last level's Win, back to the Title. There is no quitting mid-run. A run keeps its level seeds, so a level replays the same until a new run begins.
+_Avoid_: game, session, playthrough (fine in casual speech)
 
 **Map**: a level's tile grid. Every tile is floor, wall, start or chest.
 _Avoid_: layout, board

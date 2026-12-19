@@ -33,6 +33,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `pnpm assets:test`: in Blender, breaks the character contract once per rule, for Pip and the mummy, and checks the skinned export refuses each (`blender/scripts/test_skinned_export.py`), checks the character look-dev renders for Pip (`test_render_character.py`), and checks `export_all`'s per-asset profiles and failure reporting (`test_export_all.py`). Run it after touching `lib/gltf.py`, `lib/character.py`, `export_all.py`, `render_character.py`, `build_pip.py` or `build_mummy.py`.
 - `pnpm assets:render <name> [out_dir] [prefix] [--pair <partner>]`: look-dev renders of `build_<name>.py` (`blender/scripts/render_character.py`): the turnaround, the walk strip, the game-camera shot and zoom, and a pair shot (and its zoom) with the character one tile north of the partner (default Pip). Defaults: `docs/art/m2`, prefix `<name>`.
 - `pnpm assets:export`: exports every `blender/source/**/*.blend` → `public/models/**/*.glb` (same relative path)
+- `DEV_PORT=<port>` moves the dev server and Playwright's target off 5180 (`vite.config.ts`, `playwright.config.ts`), so a second checkout or worktree can run e2e at the same time.
+- `pnpm deploy` / `pnpm deploy:preview`: Vercel prebuilt deploys. They run `git lfs pull` first, because without it the GLBs are LFS pointer files.
 
 `blender/blender.sh` finds Blender through `$BLENDER`, then `blender` on PATH, then `/Applications/Blender.app`.
 
@@ -43,7 +45,7 @@ Layers, in dependency order (an import may only point left):
 `src/core` → `src/game` → `src/render` / `src/ui` / `src/assets` → `src/main.ts`
 
 - **`src/core/`**: pure, deterministic game logic: grid, generator, pathfinding, mummy AI, hazard timing. **No three.js, no DOM.** ESLint enforces this (`no-restricted-imports`, `no-restricted-globals`) so everything here is unit-testable in Node. `grid.ts` is the only grid ↔ world mapping. Origin at the map's top-left corner, col → +x, row → +z, positions at tile centres, `TILE_SIZE` = 2 m. Exports `tileToWorld`, `worldToTile` (floor; edges go to the higher tile; not clamped), `tileKey` (v2's `"col,row"` format), `mazeBounds`, `GridPos`, `WorldXZ`.
-- **`src/game/`**: simulation and orchestration: `loop.ts` (fixed timestep), and later scenes/state, input, player-db.
+- **`src/game/`**: simulation and orchestration: `loop.ts` (fixed timestep), `sim.ts` (the hero's grid sim, pickups, hazards, mummies), `state.ts` (the `loading → building → entering → playing → leaving → ended`/`failed` machine and the director, which depends on view interfaces that `main.ts` wires), `keyboard.ts`. No three.js, `@render` or `@ui` imports here either (ESLint; `tests/unit/layering.test.ts`).
 - **`src/render/`**: everything three.js: renderer (`renderer.ts`), chamber building, hero rig, hazards, FX, palette (`palette.json` + `palette.ts`), feel tunables (`look/`), light rig (`lights.ts`), rig guard (`rig-guard.ts`).
 - **`src/ui/`**: DOM overlay (HUD, menus, touch d-pad) inside `#hud` in `index.html`. HTML/CSS, not three.js, so camera post-processing never touches it (the same reason v2 keeps HUD in its own scene).
 - **`src/assets/`**: loaders. `loadModel(name)` loads `public/models/<name>.glb`, caches the parse, and returns a clone (shadow flags as exported; each view sets its own). `loadCharacter(name)` is the skinned version: a `SkeletonUtils.clone` plus the shared clips (one `AnimationMixer` per instance). `loadGltf(name).getNode(node)` returns a named node's shared geometry and material for instancing (the chamber kit).
@@ -92,7 +94,7 @@ Stylised PBR, not pixel art: see `docs/adr/0001-stylised-pbr-art-direction.md`, 
 
 ## Dev tooling
 
-- In dev builds, `window.__game` exposes `{ scene, camera, renderer, composer, bloom, look, rig, guard, stats }`.
+- In dev builds, `window.__game` exposes the scene, renderer, composer, look, `guard`, `stats`, `machine`, every view (`hero`, `mummies`, `flames`, …; full list in `main.ts`) and **`sim`** (`src/game/dev-sim.ts`), which e2e drives the game with: `snapshot()`, `press`/`release(dir)` (real key events), `pause()`/`advance(ms)`/`resume()`, `settle()`, `hazardsOff(bool)`, `mummiesOff(bool)`. The e2e walk routes are checked against the real generator by `tests/unit/e2e-routes.test.ts`, so a generator or step-timing change fails there first.
 - Light bench: dev panel → `bench` → `poolsAtPeak` drives all pool slots at peak; `frame time` → `log summary` logs `{ frames, meanMs, p95Ms, worstMs, over33 }`.
 - Fonts: Black Ops One (display) and Pixelify Sans (body) are self-hosted in `public/fonts/` with their OFL licences; CSS vars `--font-display` / `--font-body`.
 - `.claude/skills/threejs-builder/` (copied from v2) covers three.js patterns: glTF loading/cloning, coordinate frames, game patterns.

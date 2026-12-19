@@ -13,6 +13,7 @@ v2 kills the hero when the hero and a mummy hold the same logical tile, checked 
 - Both bodies use the one `BODY_CAPSULE` (r 0.4, h 1.5). Hero–mummy contact reads only the radius, so changing it moves blade and mummy difficulty together. The mummy's model should read about 0.8 m across, and its height is free.
 - On 2 m tiles, bodies touch only when they share a tile or swap one. Bodies on neighbouring tiles, side by side or diagonal, never come within 0.8 m. So the rule changes when a kill lands and catches swaps, but adds no kills between neighbouring tiles.
 - The check runs in the same fixed tick as blade contact, so render must move the mummy at the simulation's constant speed (chase 300 ms, patrol 400 ms per tile), as it already does for the hero.
+- Mummy–mummy separation is visual only (milestone 3): when two live mummies meet, render sidesteps the lower-ranked one (chase > alert > search > return > patrol) by up to 0.6 m, and equal ranks split it. A chasing mummy is never drawn more than 0.3 m off its sim position, and the kill always reads sim positions. Decision: `.scratch/m3-map/issues/02-mummies-meet.md`.
 - Unchanged from v2: the gates (grace, dying, win triggered), the mummy keeping its target during grace, the spawn safe zone, and the mummy keeping its state after a kill (it walks to the last-seen tile, searches, then returns home).
 
 Full decision: `.scratch/m2-map/issues/03-mummy-kill-rule.md`.
