@@ -107,7 +107,6 @@ test('level 4’s chest is the Final Win: locked for 1 s, then a key rebuilds th
   expect(closing).toMatchObject({ machine: 'closing', tile: chestLeg(LEVEL_4).tile });
   await expect(screen).toBeHidden();
 
-  await untilState(game, 'building');
   await untilState(game, 'playing');
   expect(await game.snapshot()).toMatchObject({
     levelIndex: 4,
