@@ -4,6 +4,7 @@
  */
 import { validateName } from '@game/player-db';
 import type { PlayerDb } from '@game/player-db';
+import { isConfirmKey } from './shell-frame';
 
 export type PlayerMenuView =
   | { mode: 'list'; rows: string[]; focus: number }
@@ -15,8 +16,13 @@ export interface PlayerMenuOptions {
   confirm(commit: () => void): boolean;
   /** Make a profile active (inside `commit`): the HUD's name tag and balance. */
   activate(name: string): void;
-  /** How long a name error shows (v2: 1500 ms). */
-  errorMs?: number;
+  /** The name errors' timing (`look.shell`), read live. */
+  timing: NameErrorTiming;
+}
+
+/** How long a name error shows, ms (`look.shell.nameErrorMs`; v2's 1500). */
+export interface NameErrorTiming {
+  nameErrorMs: number;
 }
 
 /** The name errors' copy, by `validateName`'s error. */
@@ -32,13 +38,10 @@ export interface PlayerMenu {
   entryKey(code: string, value: string, now: number): void;
 }
 
-const CONFIRM = new Set(['Enter', 'NumpadEnter', 'Space']);
-
 export function createPlayerMenu(opts: PlayerMenuOptions): PlayerMenu {
   let mode: 'list' | 'entry' = 'list';
   let focus = 0;
   let error: { text: string; at: number } | null = null;
-  const errorMs = opts.errorMs ?? 1500;
   const hasProfiles = () => opts.db.all().length > 0;
   const rows = () => [
     ...opts.db.all().map((p) => `${p.name.toUpperCase()}   ${p.coins} GOLD`),
@@ -53,7 +56,7 @@ export function createPlayerMenu(opts: PlayerMenuOptions): PlayerMenu {
     },
     view(now) {
       if (mode === 'entry') {
-        const shown = error && now - error.at < errorMs ? error.text : null;
+        const shown = error && now - error.at < opts.timing.nameErrorMs ? error.text : null;
         return { mode, error: shown, canGoBack: hasProfiles() };
       }
       return { mode, rows: rows(), focus };
@@ -63,7 +66,7 @@ export function createPlayerMenu(opts: PlayerMenuOptions): PlayerMenu {
       const n = opts.db.all().length + 1;
       if (code === 'ArrowUp' || code === 'KeyW') focus = (focus - 1 + n) % n;
       else if (code === 'ArrowDown' || code === 'KeyS') focus = (focus + 1) % n;
-      else if (CONFIRM.has(code)) {
+      else if (isConfirmKey(code) || code === 'Space') {
         const profile = opts.db.all()[focus];
         if (!profile) mode = 'entry';
         else opts.confirm(() => opts.activate(profile.name));
@@ -75,7 +78,7 @@ export function createPlayerMenu(opts: PlayerMenuOptions): PlayerMenu {
         mode = 'list';
         focus = 0;
         error = null;
-      } else if (code === 'Enter' || code === 'NumpadEnter') {
+      } else if (isConfirmKey(code)) {
         const check = validateName(
           value,
           opts.db.all().map((p) => p.name),

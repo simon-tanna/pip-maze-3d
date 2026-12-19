@@ -456,7 +456,7 @@ Every feel value lives here; the code reads it, never a literal.
   - **10:** `player-screen.spec.ts`:
     - empty storage → name entry;
     - "Enter a name" and "Name already taken" (with a different case);
-    - create a player → Title shows `NAME · 10 GOLD`;
+    - create a player → Title shows `Name · 10 GOLD`;
     - pick up a coin in play; the HUD's name tag and balance;
     - reload → the list shows 11 GOLD;
     - Esc back to the list;

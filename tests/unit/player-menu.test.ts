@@ -3,7 +3,7 @@ import { createPlayerDb, memoryStorage } from '@game/player-db';
 import { createPlayerMenu } from '@ui/player-menu';
 
 /** A menu over a fresh db; `accept` is whether the director takes the confirm. */
-function setup(names: string[] = [], { accept = true } = {}) {
+function setup(names: string[] = [], { accept = true, timing = { nameErrorMs: 1500 } } = {}) {
   const db = createPlayerDb(memoryStorage());
   for (const n of names) db.add(n);
   const active: string[] = [];
@@ -16,6 +16,7 @@ function setup(names: string[] = [], { accept = true } = {}) {
       return accept;
     },
     activate: (name) => active.push(name),
+    timing,
   });
   menu.open();
   return { db, active, menu, confirms: () => confirms };
@@ -89,6 +90,16 @@ describe('player menu', () => {
     expect(menu.view(1000)).toMatchObject({ error: 'Enter a name' });
     expect(menu.view(2499)).toMatchObject({ error: 'Enter a name' });
     expect(menu.view(2500)).toMatchObject({ error: null });
+  });
+
+  it('times the error on timing.nameErrorMs, read live (the dev panel)', () => {
+    const timing = { nameErrorMs: 400 };
+    const { menu } = setup([], { timing });
+    menu.entryKey('Enter', '', 0);
+    expect(menu.view(399)).toMatchObject({ error: 'Enter a name' });
+    expect(menu.view(400)).toMatchObject({ error: null });
+    timing.nameErrorMs = 2000;
+    expect(menu.view(1999)).toMatchObject({ error: 'Enter a name' });
   });
 
   it('a name matching a profile in another case shows "Name already taken"', () => {

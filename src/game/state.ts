@@ -81,22 +81,40 @@ export function createGameState(): GameState {
 /** Where an `entering` leads (the director's `entersTo`). */
 export type EntersTo = 'player' | 'title' | 'playing';
 
+const SHELL: ReadonlySet<MachineState> = new Set<MachineState>(['player', 'title', 'descending']);
+const WIN: ReadonlySet<MachineState> = new Set<MachineState>(['win', 'closing']);
+
+/** The shell's states before play: `player`, `title` and `descending` (the crane). */
+export function inShell(state: MachineState): boolean {
+  return SHELL.has(state);
+}
+
+/** The Win (ordinary or Final): `win`, and `closing` as the iris closes over it. */
+export function inWin(state: MachineState): boolean {
+  return WIN.has(state);
+}
+
+/** The state `state` stands for: where an `entering` leads (null if undecided), else itself. */
+function leadsTo(state: MachineState, entersTo: EntersTo | null): MachineState | null {
+  return state === 'entering' ? entersTo : state;
+}
+
 /**
  * The HUD shows in play only: `playing`, `leaving`, and an `entering` that leads to
  * `playing`. Every other state (the shell's, the Win's, loading, building, failed) hides it.
  */
 export function hudVisible(state: MachineState, entersTo: EntersTo | null): boolean {
-  if (state === 'entering') return entersTo === 'playing';
-  return state === 'playing' || state === 'leaving';
+  const s = leadsTo(state, entersTo);
+  return s === 'playing' || s === 'leaving';
 }
 
 /**
- * The hero is out of play in the shell (`player`, `title`, `descending`, and an `entering`
- * that leads to one): mummies see no hero there (`SimOptions.heroInPlay`).
+ * The hero is out of play in the shell (`inShell`, and an `entering` that leads to it):
+ * mummies see no hero there (`SimOptions.heroInPlay`).
  */
 export function heroInPlay(state: MachineState, entersTo: EntersTo | null): boolean {
-  if (state === 'entering') return entersTo === 'playing';
-  return state !== 'player' && state !== 'title' && state !== 'descending';
+  const s = leadsTo(state, entersTo);
+  return s !== null && !inShell(s);
 }
 
 /** Transition timings, simulation ms (spec: State machine; HUD and overlays → Iris). */
@@ -265,7 +283,8 @@ export function createDirector(opts: DirectorOptions): Director {
   const irisMs = () => (opts.reducedMotion() ? 0 : TRANSITION_TIMING.irisMs);
   const elapsed = (ms: number, from = stateSinceMs) => now() + EPSILON >= from + ms;
 
-  const inWin = () => machine.state === 'win' || machine.state === 'closing';
+  /** `entersTo` while in `entering`, else null. */
+  const currentEntersTo = () => (machine.state === 'entering' ? entersTo : null);
   const winLocked = () => {
     if (machine.state !== 'win') return false;
     const timing = opts.shellTiming();
@@ -364,16 +383,16 @@ export function createDirector(opts: DirectorOptions): Director {
       return level;
     },
     get final() {
-      return final && inWin();
+      return final && inWin(machine.state);
     },
     get winLocked() {
       return winLocked();
     },
     get entersTo() {
-      return machine.state === 'entering' ? entersTo : null;
+      return currentEntersTo();
     },
     get heroInPlay() {
-      return heroInPlay(machine.state, machine.state === 'entering' ? entersTo : null);
+      return heroInPlay(machine.state, currentEntersTo());
     },
     start() {
       build(run.level);

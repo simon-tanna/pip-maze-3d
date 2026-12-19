@@ -8,7 +8,7 @@
  * selects it by. DOM only; colours are the palette's CSS variables.
  */
 import './win-screen.css';
-import { applyPulse, shellPrompt, shellSection } from './shell-frame';
+import { applyPulse, line, shellPrompt, shellSection } from './shell-frame';
 import type { PulseTiming } from './shell-frame';
 import { winCopy } from './win-copy';
 import type { WinFacts } from './win-copy';
@@ -26,12 +26,6 @@ export interface WinScreen {
   setLocked(locked: boolean): void;
   hide(): void;
   readonly visible: boolean;
-}
-
-function line(className: string): HTMLElement {
-  const el = document.createElement('div');
-  el.className = className;
-  return el;
 }
 
 export function createWinScreen(root: HTMLElement): WinScreen {

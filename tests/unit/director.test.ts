@@ -771,6 +771,7 @@ describe('the shell states (ticket 09)', () => {
       db,
       confirm: (commit) => g.director.confirmPlayer(commit),
       activate: (name) => active.push(name),
+      timing: { nameErrorMs: 1500 },
     });
     menu.open();
     g.until('entering');
@@ -878,6 +879,31 @@ describe('the shell states (ticket 09)', () => {
     ]);
     expect(g.director.levelIndex).toBe(0);
     expect(g.builds.map((b) => b.seed)).toEqual([42, g.builds[1]?.seed, 42]);
+  });
+
+  it('on a pinned level-4 boot, the mummy never alerts in the shell, and does once playing starts', async () => {
+    // Level 4 on seed 573534594 (`?seed=573534594&level=4`): a mummy sees Pip on the start
+    // tile within 600 ms of play. Found by a throwaway search over levelSeed(base, 4).
+    const SEED = 573534594;
+    const g = await shellBoot({
+      run: { base: SEED, level: 4, seed: SEED, pinned: true, warnings: [] },
+      generate: generateLevel,
+      lastLevel: 4,
+    });
+    expect(g.sim.mummies().length).toBeGreaterThan(0);
+    const alerts: MachineState[] = [];
+    g.sim.on('mummyState', (e) => {
+      if (e.state === 'alert') alerts.push(g.machine.state);
+    });
+    g.until('player');
+    g.tick(600); // 10 s on the Player screen
+    while (!g.director.confirmPlayer(() => undefined)) g.tick();
+    g.tick(600); // 10 s on the Title
+    while (!g.director.descend()) g.tick();
+    g.until('playing');
+    expect(alerts).toEqual([]);
+    for (let i = 0; i < 120 && alerts.length === 0; i++) g.tick(); // Pip stands still
+    expect(alerts).toEqual(['playing']);
   });
 
   it('heroInPlay is false in the shell (and an entering leading to it), true otherwise', async () => {

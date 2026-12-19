@@ -7,17 +7,62 @@ import baseline from '../fixtures/generator-baseline.json';
 
 const blade = (col: number, row: number): Trap => ({ type: 'blade', col, row });
 
-/** Angles (deg, 0.01° steps over one turn) at which `touches` holds. */
-function lethalAngles(touches: (deg: number) => boolean): number[] {
-  const out: number[] = [];
-  for (let i = -18000; i < 18000; i++) if (touches(i / 100)) out.push(i / 100);
-  return out;
+type Capsule = typeof BODY_CAPSULE;
+
+/** The sweep's grid: 0.01° steps over one turn, as indices −18000 … 17999. */
+const STEPS = 36000;
+const FIRST = -STEPS / 2;
+const LAST = STEPS / 2 - 1;
+
+/**
+ * The lethal arc (deg, on the 0.01° grid) for a body at offset (u, n) from the blade's
+ * floor point, or null when no angle touches. The arc is one interval around 0, so its
+ * edges are found by bisection; then one pass checks every step is lethal inside it and
+ * safe outside, so a hole or a second arc still fails. One pass per body, cached: the
+ * old brute force swept 36,000 steps per call, 8+ times a test (~800 ms).
+ */
+const arcs = new Map<string, { min: number; max: number; count: number } | null>();
+function lethalArc(u: number, n: number, capsule: Capsule = BODY_CAPSULE) {
+  const id = `${u},${n},${capsule.radius},${capsule.height}`;
+  const cached = arcs.get(id);
+  if (cached !== undefined) return cached;
+  const touches = (i: number) => bladeTouches(i / 100, u, n, capsule);
+  let arc: { min: number; max: number; count: number } | null = null;
+  let bottom = 1;
+  let top = 0;
+  if (touches(0)) {
+    // Largest lethal index ≥ 0 and smallest ≤ 0, each by bisection on a true/false edge.
+    let lo = 0;
+    let hi = LAST + 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (touches(mid)) lo = mid;
+      else hi = mid;
+    }
+    top = lo;
+    lo = FIRST - 1;
+    hi = 0;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (touches(mid)) hi = mid;
+      else lo = mid;
+    }
+    bottom = hi;
+    arc = { min: bottom / 100, max: top / 100, count: top - bottom + 1 };
+  }
+  // Every step checked: lethal inside the arc, safe outside it.
+  const wrong: number[] = [];
+  for (let i = FIRST; i <= LAST; i++) {
+    if (touches(i) !== (i >= bottom && i <= top)) wrong.push(i / 100);
+  }
+  expect(wrong, 'angles off the single arc').toEqual([]);
+  arcs.set(id, arc);
+  return arc;
 }
 
 /** ms lethal per turn for a body at offset (u, n) from the blade's floor point. */
-const lethalMs = (u: number, n: number, capsule = BODY_CAPSULE) =>
-  (lethalAngles((deg) => bladeTouches(deg, u, n, capsule)).length / 36000) *
-  HAZARD_TIMING.bladeSpin;
+const lethalMs = (u: number, n: number, capsule: Capsule = BODY_CAPSULE) =>
+  ((lethalArc(u, n, capsule)?.count ?? 0) / STEPS) * HAZARD_TIMING.bladeSpin;
 
 describe('blade contact', () => {
   it('spins once every 1.6 s', () => {
@@ -27,9 +72,9 @@ describe('blade contact', () => {
   it('is lethal about 249 ms per turn at the tile centre, while |θ| < 28°', () => {
     expect(lethalMs(0, 0)).toBeGreaterThan(244);
     expect(lethalMs(0, 0)).toBeLessThan(254);
-    const angles = lethalAngles((deg) => bladeTouches(deg, 0, 0));
-    expect(Math.min(...angles)).toBeCloseTo(-28, 0);
-    expect(Math.max(...angles)).toBeCloseTo(28, 0);
+    const arc = lethalArc(0, 0);
+    expect(arc?.min).toBeCloseTo(-28, 0);
+    expect(arc?.max).toBeCloseTo(28, 0);
     expect(bladeTouches(0, 0, 0)).toBe(true);
     expect(bladeTouches(180, 0, 0)).toBe(false); // overhead: walk under it
     expect(bladeTouches(-90, 0, 0)).toBe(false);
@@ -49,12 +94,12 @@ describe('blade contact', () => {
   });
 
   it('clips a hero mid-step 0.44 m off the plane within about ±19°, and none past 0.45 m', () => {
-    const angles = lethalAngles((deg) => bladeTouches(deg, 0, 0.44));
-    expect(angles.length).toBeGreaterThan(0);
-    expect(Math.abs(Math.min(...angles) + 19)).toBeLessThan(1.5);
-    expect(Math.abs(Math.max(...angles) - 19)).toBeLessThan(1.5);
-    expect(lethalAngles((deg) => bladeTouches(deg, 0, -0.44))).toEqual(angles);
-    expect(lethalAngles((deg) => bladeTouches(deg, 0, 0.45))).toEqual([]);
+    const arc = lethalArc(0, 0.44);
+    expect(arc).not.toBeNull();
+    expect(Math.abs((arc?.min ?? 0) + 19)).toBeLessThan(1.5);
+    expect(Math.abs((arc?.max ?? 0) - 19)).toBeLessThan(1.5);
+    expect(lethalArc(0, -0.44)).toEqual(arc);
+    expect(lethalArc(0, 0.45)).toBeNull();
   });
 });
 

@@ -10,13 +10,21 @@
  * or D never reaches grid input. DOM only.
  */
 import type { ShellKey } from '@game/keyboard';
-import type { PlayerMenuOptions, PlayerMenuView } from './player-menu';
+import { NAME_MAX } from '@game/player-db';
+import type { NameErrorTiming, PlayerMenuOptions, PlayerMenuView } from './player-menu';
 import { createPlayerMenu } from './player-menu';
-import { applyPulse, shellLogo, shellPrompt, shellSection } from './shell-frame';
+import {
+  applyPulse,
+  isConfirmKey,
+  line,
+  shellLogo,
+  shellPrompt,
+  shellSection,
+} from './shell-frame';
 import type { PulseTiming } from './shell-frame';
 
 export interface PlayerScreenOptions extends PlayerMenuOptions {
-  timing: PulseTiming;
+  timing: PulseTiming & NameErrorTiming;
   reducedMotion(): boolean;
   /** The clock the name errors time out on (ms). */
   now(): number;
@@ -40,17 +48,10 @@ export interface PlayerScreen {
   readonly state: PlayerScreenState;
 }
 
-function div(className: string, text = ''): HTMLDivElement {
-  const e = document.createElement('div');
-  e.className = className;
-  e.textContent = text;
-  return e;
-}
-
 export function createPlayerScreen(root: HTMLElement, opts: PlayerScreenOptions): PlayerScreen {
   const menu = createPlayerMenu(opts);
   const section = shellSection('player', 'left');
-  const panel = div('shell-panel');
+  const panel = line('shell-panel');
   section.append(shellLogo(), panel);
   root.append(section);
 
@@ -66,22 +67,22 @@ export function createPlayerScreen(root: HTMLElement, opts: PlayerScreenOptions)
     if (v.mode === 'list') {
       input = null;
       const rows = v.rows.map((text, i) => {
-        const row = div('shell-row', text);
+        const row = line('shell-row', text);
         row.dataset['row'] = String(i);
         if (i === v.focus) row.dataset['focused'] = 'true';
         return row;
       });
       panel.replaceChildren(
-        div('shell-label', 'SELECT PLAYER'),
+        line('shell-label', 'SELECT PLAYER'),
         ...rows,
-        div('shell-hint', '↑ ↓ choose · Enter confirm'),
+        line('shell-hint', '↑ ↓ choose · Enter confirm'),
       );
       return;
     }
     if (!input) {
       input = document.createElement('input');
       input.className = 'shell-input';
-      input.maxLength = 16;
+      input.maxLength = NAME_MAX;
       input.placeholder = 'Your name…';
       input.autocomplete = 'off';
       input.spellcheck = false;
@@ -89,12 +90,12 @@ export function createPlayerScreen(root: HTMLElement, opts: PlayerScreenOptions)
     }
     input.disabled = !enabled;
     const children: HTMLElement[] = [
-      div('shell-label', 'ENTER YOUR NAME'),
+      line('shell-label', 'ENTER YOUR NAME'),
       input,
       shellPrompt('PRESS ENTER TO BEGIN'),
     ];
-    if (v.error) children.push(div('shell-error', v.error));
-    if (v.canGoBack) children.push(div('shell-hint', 'Esc: back to the list'));
+    if (v.error) children.push(line('shell-error', v.error));
+    if (v.canGoBack) children.push(line('shell-hint', 'Esc: back to the list'));
     panel.replaceChildren(...children);
   };
 
@@ -105,7 +106,7 @@ export function createPlayerScreen(root: HTMLElement, opts: PlayerScreenOptions)
   function onFieldKey(event: KeyboardEvent) {
     event.stopPropagation(); // typing never reaches grid input
     if (!enabled || event.repeat || !input) return;
-    if (event.code !== 'Enter' && event.code !== 'NumpadEnter' && event.code !== 'Escape') return;
+    if (!isConfirmKey(event.code) && event.code !== 'Escape') return;
     event.preventDefault();
     menu.entryKey(event.code, input.value, opts.now());
     const v = view();
@@ -115,7 +116,7 @@ export function createPlayerScreen(root: HTMLElement, opts: PlayerScreenOptions)
       errorTimer = setTimeout(() => {
         errorTimer = null;
         render();
-      }, opts.errorMs ?? 1500);
+      }, opts.timing.nameErrorMs);
     }
     focusField();
   }

@@ -26,6 +26,15 @@ export const shell = section(
     /** Win rays: billboard size (m), the glow's scale of it, and the material gains. */
     raySize: 5.5,
     glowScale: 0.45,
+    /**
+     * The maps' shapes, read when the view builds them (panel edits apply on reload): each
+     * wedge's share of its slot (the prototype's 2π / 14 / 2.6), the rays' full-strength
+     * radius (px of the 512² map) and the glow's middle stop (`SHADOW`'s luminance at this
+     * fraction of the radius).
+     */
+    rayShare: 1 / 2.6,
+    rayInner: 20,
+    glowMid: 0.35,
     rayGain: 0.55,
     /** One ray spin every this many seconds; the rays' fade-in. */
     raySpinS: 40,
@@ -42,6 +51,8 @@ export const shell = section(
     titleLockMs: 200,
     winLockMs: 200,
     finalLockMs: 1000,
+    /** How long a name error shows on the Player screen (v2's 1500), real ms. */
+    nameErrorMs: 1500,
     /** The Title's text fade on Enter (instant under reduced motion). */
     textFadeMs: 260,
     /** The prompt pulse: to this opacity over this period (off under reduced motion). */
@@ -63,6 +74,9 @@ export const shell = section(
     pushMs: [0, 3000, 10],
     raySize: [0.5, 15, 0.1],
     glowScale: [0, 2, 0.01],
+    rayShare: [0.05, 1, 0.01],
+    rayInner: [0, 255, 1],
+    glowMid: [0.05, 0.95, 0.01],
     rayGain: [0, 4, 0.01],
     raySpinS: [1, 200, 1],
     rayFadeMs: [0, 3000, 10],
@@ -73,6 +87,7 @@ export const shell = section(
     titleLockMs: [0, 2000, 10],
     winLockMs: [0, 2000, 10],
     finalLockMs: [0, 3000, 10],
+    nameErrorMs: [100, 5000, 50],
     textFadeMs: [0, 2000, 10],
     pulseMs: [100, 3000, 10],
     pulseMin: [0, 1, 0.01],

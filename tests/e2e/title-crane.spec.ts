@@ -1,9 +1,9 @@
 /**
  * M3 ticket 11: the Title and the crane. With the shell on and a pinned level 0, the camera
  * holds the drifting title shot over Pip through `player` and `title`; the Title shows PIP,
- * v2's bio and the active player's `Name · N GOLD`. On Enter the text fades and the crane
- * runs from the title shot to the chase rig's pose, which it reaches as `descending` ends
- * (driven by `advance()`). Under reduced motion the shot doesn't drift and the crane cuts.
+ * v2's bio and the active player's `Name · N GOLD`. On Enter the text fades (on sim time)
+ * and the crane runs from the title shot to the chase rig's pose, which it reaches as
+ * `descending` ends (driven by `advance()`). Under reduced motion the shot doesn't drift and the crane cuts.
  */
 import { expect, LEVEL_0, test } from './fixtures/game';
 import type { DevGameWindow, GameDriver } from './fixtures/game';
@@ -29,6 +29,7 @@ interface CraneWindow extends DevGameWindow {
         titleDrift: number;
         titleDriftS: number;
         craneMs: number;
+        textFadeMs: number;
       };
       camera: { up: number; back: number };
     };
@@ -176,11 +177,22 @@ test('the title shot drifts over Pip, then the crane lands on the rig as descend
   const start = await frame(game);
   expect(start.machine).toBe('descending');
   expectPose(start, start.title);
-  await expect(title).toBeHidden(); // …and is gone after textFadeMs
+  // …on sim time: paused, wall time doesn't move it.
+  const fadeMs = await page.evaluate(
+    () => (window as unknown as CraneWindow).__game.look.shell.textFadeMs,
+  );
+  await page.waitForTimeout(fadeMs + 100);
+  await expect(title).toBeVisible();
+  const opacity = () => title.evaluate((e) => Number(getComputedStyle(e).opacity));
+  expect(await opacity()).toBeGreaterThan(0.9);
+  await game.advance(fadeMs / 2);
+  expect(await opacity()).toBeGreaterThan(0.3);
+  expect(await opacity()).toBeLessThan(0.7);
 
   // Halfway through its length the ease-out cubic has covered 7/8 of the way: 1/8 is left.
   const ms = await craneMs(game);
-  await game.advance(ms / 2);
+  await game.advance(ms / 2 - fadeMs / 2);
+  await expect(title).toBeHidden(); // …and is gone after textFadeMs
   const mid = await frame(game);
   expect(mid.machine).toBe('descending');
   const gap = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);

@@ -5,6 +5,7 @@
  */
 import { KEY_DIRS } from '@core/grid-input';
 import type { GridInput } from '@core/grid-input';
+import { inShell, inWin } from './state';
 import type { MachineState } from './state';
 
 interface KeyLike {
@@ -39,12 +40,6 @@ function isEditable(target: EventTarget | null): boolean {
 /** A shell key as the screens see it. */
 export type ShellKey = KeyLike & { key?: string };
 
-/**
- * The states whose keys the shell takes, each routed to its screen's handler
- * (`descending` and `closing` have none: their keys are consumed and dropped).
- */
-const SHELL_STATES: readonly MachineState[] = ['player', 'title', 'descending', 'win', 'closing'];
-
 export interface ShellKeyRouter {
   /** The machine's state now (read on every key). */
   state(): MachineState;
@@ -67,7 +62,9 @@ export interface ShellKeyRouter {
 export function bindShellKeys(target: EventTarget, router: ShellKeyRouter): () => void {
   const onKeyDown = (event: Event) => {
     const state = router.state();
-    if (!SHELL_STATES.includes(state)) return;
+    // The shell's states and the Win's take every key, each routed to its screen's handler
+    // (`descending` and `closing` have none: their keys are consumed and dropped).
+    if (!inShell(state) && !inWin(state)) return;
     if (isEditable(event.target) || !isShellKey(event as KeyLike)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
