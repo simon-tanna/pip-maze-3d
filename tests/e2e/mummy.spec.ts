@@ -26,7 +26,7 @@
 import type { Page } from '@playwright/test';
 import { isFair } from '../../src/core/generator';
 import type { Level } from '../../src/core/generator';
-import { expect, LEVEL_3, LEVEL_4, routeMoves, test } from './fixtures/game';
+import { expect, LEVEL_3, LEVEL_4, routeMoves, test, withLast } from './fixtures/game';
 import type { DevGameWindow, GameDriver, Move, SimSnapshot } from './fixtures/game';
 
 const TICK = 1000 / 60;
@@ -315,7 +315,7 @@ test('geometries and textures return to the baseline after a pinned level 3 → 
 }) => {
   test.slow(); // levels 3 and 4, walked to their chests, then a restart
   const { page } = game;
-  await game.boot(LEVEL_3);
+  await game.boot(withLast(LEVEL_3, 4)); // the end card after level 4, as before levels 5–8
   await game.advance(100);
   const baseline = await memory(page);
   await game.hazardsOff(true);

@@ -31,6 +31,7 @@ import {
   LEVEL_3,
   LEVEL_4,
   routeMoves,
+  withLast,
 } from './fixtures/game';
 import { walkLevel, walkRealTime } from './fixtures/realtime';
 
@@ -75,7 +76,8 @@ const median = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length
 
 test('frame time and programs over a full levels 0–4 run', async ({ page }) => {
   test.setTimeout(300_000);
-  await page.goto(`/${LEVEL_0.query}`);
+  // Levels 0–4 only, ended by `?last=4`, until the seven-mummy NFR run (M3 ticket 18).
+  await page.goto(`/${withLast(LEVEL_0, 4)}`);
   await waitReady(page);
   const gpu = await requireGpu(page);
   const routes = [LEVEL_0, LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4];
