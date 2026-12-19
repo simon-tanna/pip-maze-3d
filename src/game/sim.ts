@@ -10,7 +10,7 @@
  *   and buffered keys keep their state while locked and fire on the first tick after.
  * - `levelMs` is the level's hazard clock: 0 when `entering` begins.
  * - Pickups (`@core/pickups`) run on landing, after `landed`, in v2's order coin → key →
- *   chest. Coins bank at once into the `Session` total, which outlives the level's sim.
+ *   chest. Coins bank at once into the `RunTally` total, which outlives the level's sim.
  * - Whole-tile hazards (`@core/hazards`): flames, floor spikes and wall spikes (ADR 0003)
  *   share one path. Each kind supplies its clock and its lethal state (a flame's
  *   `on`, a spike's `up`) in `TILE_HAZARD_KINDS`. A hazard kills the hero on its tile while
@@ -136,7 +136,7 @@ export interface SimSnapshot {
   /** Keys collected this level. */
   keys: number;
   requiredKeys: 1 | 2;
-  /** The session's coin total (banked at pickup). */
+  /** The run tally's coin total (banked at pickup). */
   coins: number;
   /** From a kill until input unlocks (`DEATH_TIMING.unlock`). */
   dying: boolean;
@@ -148,12 +148,15 @@ export interface SimSnapshot {
   skippedTicks: number;
 }
 
-/** What outlives a level: the in-memory coin total (lost on reload). */
-export interface Session {
+/**
+ * What a run keeps across its levels (in memory, lost on reload): the coins banked so far.
+ * The glossary's _Run_; not "session".
+ */
+export interface RunTally {
   coins: number;
 }
 
-export function createSession(): Session {
+export function createRunTally(): RunTally {
   return { coins: 0 };
 }
 
@@ -168,7 +171,7 @@ export interface SimEvents {
   step: At & { from: GridPos; to: GridPos; dir: Dir };
   /** A step ended on `tile`. */
   landed: At;
-  /** A coin was picked up and banked: `total` is the new session total. */
+  /** A coin was picked up and banked: `total` is the run tally's new total. */
   coin: At & { total: number };
   /** Key `index` was collected: `keys` is the new count. */
   key: At & { index: number; keys: number };
@@ -281,7 +284,7 @@ export interface Sim {
   on<K extends keyof SimEvents>(type: K, listener: (event: SimEvents[K]) => void): void;
   /**
    * Swap in the next level (state machine `building`): the hero goes to its start tile,
-   * facing south; keys, pickups, the step and input reset. The clock, the session and
+   * facing south; keys, pickups, the step and input reset. The clock, the run tally and
    * every listener carry over.
    */
   load(level: SimLevel): void;
@@ -325,8 +328,8 @@ export interface SimOptions {
   machine: GameState;
   /** The level's coins and keys (default: none; the map's chest stays locked). */
   pickups?: PickupLayout;
-  /** The run's session; pass the same one to every level's sim. */
-  session?: Session;
+  /** The run's tally; pass the same one to every level's sim. */
+  tally?: RunTally;
   /** The level's flames (default: none). */
   flames?: readonly Flame[];
   /** The level's floor and wall spikes (default: none). */
@@ -352,7 +355,7 @@ export function createSim({
   map = NO_LEVEL,
   machine,
   pickups: layout = NO_PICKUPS,
-  session = createSession(),
+  tally = createRunTally(),
   flames: initialFlames = [],
   spikes: initialSpikes = [],
   blades: initialBlades = [],
@@ -612,8 +615,8 @@ export function createSim({
       const where = { tile: hit.tile, world: at(hit.tile) };
       switch (hit.type) {
         case 'coin':
-          session.coins++;
-          emit('coin', { ...where, total: session.coins });
+          tally.coins++;
+          emit('coin', { ...where, total: tally.coins });
           break;
         case 'key':
           frozen = Math.max(frozen, hitStopTicks());
@@ -687,7 +690,7 @@ export function createSim({
         ignoreHazards: self.ignoreHazards,
         keys: pickups.keys,
         requiredKeys: pickups.requiredKeys,
-        coins: session.coins,
+        coins: tally.coins,
         dying: death !== null,
         grace: inGrace(),
         hitStop: frozen > 0,

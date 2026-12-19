@@ -32,6 +32,7 @@ import {
   LEVEL_4,
   routeMoves,
   withLast,
+  withShellOff,
 } from './fixtures/game';
 import { walkLevel, walkRealTime } from './fixtures/realtime';
 
@@ -77,7 +78,7 @@ const median = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length
 test('frame time and programs over a full levels 0–4 run', async ({ page }) => {
   test.setTimeout(300_000);
   // Levels 0–4 only, ended by `?last=4`, until the seven-mummy NFR run (M3 ticket 18).
-  await page.goto(`/${withLast(LEVEL_0, 4)}`);
+  await page.goto(`/${withShellOff(withLast(LEVEL_0, 4))}`);
   await waitReady(page);
   const gpu = await requireGpu(page);
   const routes = [LEVEL_0, LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4];
@@ -112,7 +113,7 @@ test('load: navigation to first playing, median of three warm reloads', async ({
       obs.disconnect();
     }).observe(document, { attributes: true, subtree: true, attributeFilter: ['data-ready'] });
   });
-  await page.goto(`/${LEVEL_0.query}`); // the cold load warms the caches
+  await page.goto(`/${withShellOff(LEVEL_0)}`); // the cold load warms the caches
   await waitReady(page);
   const gpu = await requireGpu(page);
   const loads: number[] = [];
@@ -146,7 +147,7 @@ test('the first-coin hitch, a fresh browser per pass', async ({
         viewport: { width: 1920, height: 1080 },
         deviceScaleFactor: 1,
       });
-      await page.goto(`/${LEVEL_0.query}`);
+      await page.goto(`/${withShellOff(LEVEL_0)}`);
       await waitReady(page);
       await requireGpu(page);
       const walk = await walkRealTime(page, [

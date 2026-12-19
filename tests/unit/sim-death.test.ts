@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Flame } from '@core/hazards';
-import { createSession, createSim, TICK_MS } from '@game/sim';
+import { createRunTally, createSim, TICK_MS } from '@game/sim';
 import type { SimEvents } from '@game/sim';
 import { createGameState } from '@game/state';
 
@@ -20,12 +20,12 @@ const ticksFor = (ms: number) => Math.ceil(ms / TICK_MS - 1e-9);
 
 function setup(flames: Flame[], { key2 = null as { col: number; row: number } | null } = {}) {
   const machine = createGameState();
-  const session = createSession();
+  const tally = createRunTally();
   const sim = createSim({
     map: MAP,
     machine,
     pickups: { coins: [COIN], key: KEY, key2 },
-    session,
+    tally,
     flames,
   });
   machine.go('building');
@@ -60,7 +60,7 @@ function setup(flames: Flame[], { key2 = null as { col: number; row: number } | 
     while (sim.snapshot().moving) tick();
   };
   const types = () => log.map((e) => e.type);
-  return { sim, machine, session, log, tick, until, stepTo, types };
+  return { sim, machine, tally, log, tick, until, stepTo, types };
 }
 
 // A flame whose first go-live is at 500 + phase: phase 4000 keeps it off for 4.5 s.
@@ -192,7 +192,7 @@ describe('death sequence', () => {
     expect(g.types()).toContain('died');
     expect(g.log.find((e) => e.type === 'keyLost')?.tile).toEqual(KEY);
     expect(g.sim.snapshot()).toMatchObject({ keys: 0, coins: 1 });
-    expect(g.session.coins).toBe(1);
+    expect(g.tally.coins).toBe(1);
     expect(g.sim.keyVisible(0)).toBe(true);
     expect(g.sim.coinVisible(0)).toBe(false);
   });

@@ -7,7 +7,7 @@ import './screens.css';
 
 export interface Screens {
   loading(): void;
-  /** "END OF SLICE", the session coin total, "PRESS ANY KEY". */
+  /** "END OF SLICE", the run tally's coin total, "PRESS ANY KEY". */
   ended(coins: number): void;
   error(message: string): void;
   hide(): void;

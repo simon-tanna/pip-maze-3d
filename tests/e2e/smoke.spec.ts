@@ -4,7 +4,7 @@ test('boots and renders a WebGL canvas', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
 
-  await page.goto('/');
+  await page.goto('/'); // shell-on on purpose (no withShellOff): it proves the shell boots
   await expect(page.locator('body')).toHaveAttribute('data-ready', 'true', { timeout: 20_000 });
 
   const hasWebGL = await page

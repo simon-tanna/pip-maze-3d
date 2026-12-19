@@ -19,6 +19,7 @@ import { pickups } from './pickups';
 import { post } from './post';
 import { lookRegistry } from './registry';
 import { renderer } from './renderer';
+import { shell } from './shell';
 import { spike } from './spike';
 
 export { KEY_SHADOW_MAP_SIZE } from './lights';
@@ -39,6 +40,7 @@ export const look = {
   pickups,
   fx,
   hud,
+  shell,
   bench,
 };
 

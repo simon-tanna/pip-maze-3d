@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createSession, createSim, HIT_STOP, TICK_MS } from '@game/sim';
+import { createRunTally, createSim, HIT_STOP, TICK_MS } from '@game/sim';
 import { createGameState } from '@game/state';
 
 // Start (1,1), key (2,1), a flame at (3,1), chest (5,1).
@@ -15,7 +15,7 @@ function setup(opts: { hitStopTicks?: () => number } = {}) {
     map: MAP,
     machine,
     pickups: { coins: [], key: { col: 2, row: 1 }, key2: null },
-    session: createSession(),
+    tally: createRunTally(),
     flames: [{ tile: { col: 3, row: 1 }, phase: 0 }],
     ...opts,
   });

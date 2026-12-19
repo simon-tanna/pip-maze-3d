@@ -919,6 +919,19 @@ export function withLast(route: Route | string, last: number): string {
 }
 
 /**
+ * `query` (a route's, a raw one, or `''` for an unpinned run) plus the dev-only `?shell=off`,
+ * once, so the boot skips the Player and Title screens and goes straight into play
+ * (spec: Dev bypass and e2e boot; inert until ticket 09). `game.boot` adds it itself
+ * unless `{ shell: true }`; a spec that calls `page.goto` itself passes its query through
+ * this. `smoke.spec.ts` stays shell-on on purpose: it proves the shell boots.
+ */
+export function withShellOff(route: Route | string): string {
+  const query = typeof route === 'string' ? route : route.query;
+  if (new URLSearchParams(query).get('shell') === 'off') return query;
+  return `${query}${query.includes('?') ? '&' : '?'}shell=off`;
+}
+
+/**
  * Every move of a route, up to and including the (first) leg that ends at `upTo`.
  * `'key'` stops on key 1; `'key2'` on key 2.
  */

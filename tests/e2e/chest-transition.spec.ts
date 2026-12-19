@@ -22,6 +22,7 @@ import {
   routeMoves,
   test,
   withLast,
+  withShellOff,
 } from './fixtures/game';
 import type { DevGameWindow, GameDriver, Move, Route, SimSnapshot } from './fixtures/game';
 import { CHAMBER_KIT } from '../../src/render/chamber-kit';
@@ -350,7 +351,7 @@ test('a GLB 404 reaches data-ready="error" with the error in #hud', async ({ pag
   await page.route(`**/models/${CHAMBER_KIT}.glb`, (route) =>
     route.fulfill({ status: 404, body: 'not found' }),
   );
-  await page.goto(`/${LEVEL_0.query}`);
+  await page.goto(`/${withShellOff(LEVEL_0)}`);
   await expect(page.locator('body')).toHaveAttribute('data-ready', 'error', {
     timeout: BOOT_TIMEOUT,
   });
@@ -364,7 +365,7 @@ test('"Loading…" shows on INK until the GLBs arrive', async ({ page }) => {
     await held;
     await route.continue();
   });
-  await page.goto(`/${LEVEL_0.query}`);
+  await page.goto(`/${withShellOff(LEVEL_0)}`);
   await expect(page.locator('#hud [data-screen="loading"]')).toHaveText('Loading…');
   await expect(page.locator('.iris')).toHaveAttribute('data-iris', 'closed');
   release();

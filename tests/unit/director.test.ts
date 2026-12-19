@@ -6,9 +6,9 @@ import { levelBlades } from '@core/blade';
 import { flamePhase, levelFlames, SPIKE_CYCLE } from '@core/hazards';
 import { LEVEL_COUNT } from '@core/run-seed';
 import type { RunStart } from '@core/run-seed';
-import { createSession, createSim, TICK_MS } from '@game/sim';
+import { createRunTally, createSim, TICK_MS } from '@game/sim';
 import { createDirector, createGameState, TRANSITION_TIMING } from '@game/state';
-import type { LevelBuild, MachineState } from '@game/state';
+import type { LevelBuild, MachineState, ShellTiming } from '@game/state';
 
 // Level A: start (1,1), key (2,1), chest (3,1). Level B: start (3,1), key (2,1), chest (1,1).
 const LEVEL_A: Level = {
@@ -38,6 +38,15 @@ const LEVEL_B: Level = {
   exitRow: 1,
 };
 
+/** The spec's shell timing (look.shell's starting values; unread before ticket 08). */
+const SHELL_TIMING: ShellTiming = {
+  craneMs: 900,
+  playerLockMs: 200,
+  titleLockMs: 200,
+  winLockMs: 200,
+  finalLockMs: 1000,
+};
+
 const PINNED: RunStart = { base: 42, level: 0, seed: 42, pinned: true, warnings: [] };
 const UNPINNED: RunStart = { base: 7, level: 0, seed: 7, pinned: false, warnings: [] };
 
@@ -49,7 +58,9 @@ function setup({
   lastLevel,
   dev,
   warn,
+  shellTiming = () => SHELL_TIMING,
 }: {
+  shellTiming?: () => ShellTiming;
   lastLevel?: number;
   dev?: boolean | undefined;
   warn?: (message: string) => void;
@@ -59,7 +70,7 @@ function setup({
   generate?: (index: number, seed: number) => Level | GeneratedLevel;
 } = {}) {
   const machine = createGameState();
-  const sim = createSim({ map: LEVEL_A.map, machine, session: createSession() });
+  const sim = createSim({ map: LEVEL_A.map, machine, tally: createRunTally() });
   const log: string[] = [];
   const builds: LevelBuild[] = [];
   const iris: { kind: 'open' | 'close'; at: WorldXZ; ms: number }[] = [];
@@ -90,6 +101,7 @@ function setup({
     run,
     drawSeed: () => seeds++,
     reducedMotion: () => reduced,
+    shellTiming,
     generate,
     ...(lastLevel === undefined ? {} : { lastLevel }),
     ...(dev === undefined ? {} : { dev }),
@@ -395,6 +407,83 @@ describe('the director', () => {
     expect(g.machine.state).toBe('playing');
   });
 
+  describe('stateSinceMs, the sim time each state began', () => {
+    /** Each transition as a listener sees it: the state, its stamp, and the sim time. */
+    function stamps(g: ReturnType<typeof setup>) {
+      const seen: { to: MachineState; since: number; at: number }[] = [];
+      g.machine.onChange((to) =>
+        seen.push({ to, since: g.director.stateSinceMs, at: g.sim.timeAt(0) }),
+      );
+      return seen;
+    }
+
+    it('is 0 in loading, before any tick', () => {
+      const g = setup();
+      expect(g.machine.state).toBe('loading');
+      expect(g.director.stateSinceMs).toBe(0);
+    });
+
+    it('is stamped at every transition of a run, before any later listener runs', async () => {
+      const g = setup({ lastLevel: 0 });
+      const seen = stamps(g);
+      g.director.start();
+      await g.flush();
+      g.until('playing');
+      g.walk('east', 2);
+      g.until('ended');
+      g.director.restart();
+      g.until('entering');
+      g.director.fail(new Error('late'));
+      expect(seen.map((s) => s.to)).toEqual([
+        'building',
+        'entering',
+        'playing',
+        'leaving',
+        'ended',
+        'building',
+        'entering',
+        'failed',
+      ]);
+      for (const s of seen) expect(s.since).toBe(s.at);
+      expect(g.director.stateSinceMs).toBe(seen.at(-1)?.at);
+    });
+
+    it('measures each timed phase from its state’s stamp, in ticks', async () => {
+      const g = setup({ lastLevel: 0 });
+      const seen = stamps(g);
+      g.director.start();
+      await g.flush();
+      g.until('playing');
+      g.walk('east', 2);
+      g.until('ended');
+      const since = (to: MachineState) => seen.find((s) => s.to === to)?.since ?? NaN;
+      const ticks = (ms: number) => Math.round(ms / TICK_MS);
+      expect(since('building')).toBe(0); // start() runs before the first tick
+      expect(ticks(since('playing') - since('entering'))).toBe(26); // irisMs 420 → 26 ticks
+      // chestDelayMs 350 is 21 ticks, then the iris closes over 26.
+      expect(ticks(since('ended') - since('leaving'))).toBe(21 + 26);
+    });
+  });
+
+  it('takes the shell timing as an option it does not read yet', async () => {
+    let reads = 0;
+    const g = await playing({
+      shellTiming: () => {
+        reads++;
+        return {
+          craneMs: 900,
+          playerLockMs: 200,
+          titleLockMs: 200,
+          winLockMs: 200,
+          finalLockMs: 1000,
+        };
+      },
+    });
+    g.walk('east', 2);
+    g.until('playing');
+    expect(reads).toBe(0);
+  });
+
   it('a precompile rejection fails the machine and reports the error', async () => {
     const err = new Error('compile');
     const g = setup({ precompile: () => Promise.reject(err) });
@@ -433,6 +522,7 @@ describe('the director', () => {
       run: PINNED,
       drawSeed: () => 1,
       reducedMotion: () => false,
+      shellTiming: () => SHELL_TIMING,
       onError: (e) => g.errors.push(e),
     });
     director.start();

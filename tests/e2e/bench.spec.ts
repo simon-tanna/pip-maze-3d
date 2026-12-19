@@ -46,7 +46,15 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { FrameSummary } from '../../src/render/frame-stats';
 import type { DevGameWindow, Move, WalkOp } from './fixtures/game';
-import { BOOT_TIMEOUT, LEVEL_0, LEVEL_1, LEVEL_4, routeMoves, walkOps } from './fixtures/game';
+import {
+  BOOT_TIMEOUT,
+  LEVEL_0,
+  LEVEL_1,
+  LEVEL_4,
+  routeMoves,
+  walkOps,
+  withShellOff,
+} from './fixtures/game';
 import { walkLevel, walkRealTime } from './fixtures/realtime';
 import type { WalkLevel } from './fixtures/realtime';
 
@@ -114,7 +122,7 @@ test.skip(process.env['BENCH'] !== '1', 'the bench runs only with BENCH=1');
 
 /** Boot `origin` (a server root, or '' for Playwright's baseURL) fresh and unpaused. */
 async function boot(page: Page, origin: string, query = LEVEL_0.query): Promise<void> {
-  await page.goto(`${origin}/${query}`);
+  await page.goto(`${origin}/${withShellOff(query)}`);
   await expect(page.locator('body')).toHaveAttribute('data-ready', 'true', {
     timeout: BOOT_TIMEOUT,
   });

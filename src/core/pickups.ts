@@ -9,7 +9,7 @@
  * - `loseKey()` drops the most recent key: it respawns on its own tile. Losing key 1
  *   also hides an uncollected key 2 again (v2 `resetPip`).
  *
- * Coins bank wherever the caller keeps its session total; this only reports them.
+ * Coins bank in the caller's run tally; this only reports them.
  * Pure: no three.js, no DOM.
  */
 import type { GridTile, TileMap } from './generator';
