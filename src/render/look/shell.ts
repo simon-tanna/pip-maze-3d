@@ -42,6 +42,8 @@ export const shell = section(
     titleLockMs: 200,
     winLockMs: 200,
     finalLockMs: 1000,
+    /** How long a name error shows on the Player screen (v2's 1500), real ms. */
+    nameErrorMs: 1500,
     /** The Title's text fade on Enter (instant under reduced motion). */
     textFadeMs: 260,
     /** The prompt pulse: to this opacity over this period (off under reduced motion). */
@@ -73,6 +75,7 @@ export const shell = section(
     titleLockMs: [0, 2000, 10],
     winLockMs: [0, 2000, 10],
     finalLockMs: [0, 3000, 10],
+    nameErrorMs: [100, 5000, 50],
     textFadeMs: [0, 2000, 10],
     pulseMs: [100, 3000, 10],
     pulseMin: [0, 1, 0.01],

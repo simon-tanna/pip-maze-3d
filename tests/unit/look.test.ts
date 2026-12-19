@@ -62,6 +62,7 @@ describe('look', () => {
       titleLockMs: 200,
       winLockMs: 200,
       finalLockMs: 1000,
+      nameErrorMs: 1500,
       textFadeMs: 260,
       pulseMs: 700,
       pulseMin: 0.35,

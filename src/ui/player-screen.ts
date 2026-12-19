@@ -10,13 +10,14 @@
  * or D never reaches grid input. DOM only.
  */
 import type { ShellKey } from '@game/keyboard';
-import type { PlayerMenuOptions, PlayerMenuView } from './player-menu';
+import { NAME_MAX } from '@game/player-db';
+import type { NameErrorTiming, PlayerMenuOptions, PlayerMenuView } from './player-menu';
 import { createPlayerMenu } from './player-menu';
 import { applyPulse, shellLogo, shellPrompt, shellSection } from './shell-frame';
 import type { PulseTiming } from './shell-frame';
 
 export interface PlayerScreenOptions extends PlayerMenuOptions {
-  timing: PulseTiming;
+  timing: PulseTiming & NameErrorTiming;
   reducedMotion(): boolean;
   /** The clock the name errors time out on (ms). */
   now(): number;
@@ -81,7 +82,7 @@ export function createPlayerScreen(root: HTMLElement, opts: PlayerScreenOptions)
     if (!input) {
       input = document.createElement('input');
       input.className = 'shell-input';
-      input.maxLength = 16;
+      input.maxLength = NAME_MAX;
       input.placeholder = 'Your name…';
       input.autocomplete = 'off';
       input.spellcheck = false;
@@ -115,7 +116,7 @@ export function createPlayerScreen(root: HTMLElement, opts: PlayerScreenOptions)
       errorTimer = setTimeout(() => {
         errorTimer = null;
         render();
-      }, opts.errorMs ?? 1500);
+      }, opts.timing.nameErrorMs);
     }
     focusField();
   }

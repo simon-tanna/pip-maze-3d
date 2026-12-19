@@ -771,6 +771,7 @@ describe('the shell states (ticket 09)', () => {
       db,
       confirm: (commit) => g.director.confirmPlayer(commit),
       activate: (name) => active.push(name),
+      timing: { nameErrorMs: 1500 },
     });
     menu.open();
     g.until('entering');

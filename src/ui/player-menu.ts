@@ -15,8 +15,13 @@ export interface PlayerMenuOptions {
   confirm(commit: () => void): boolean;
   /** Make a profile active (inside `commit`): the HUD's name tag and balance. */
   activate(name: string): void;
-  /** How long a name error shows (v2: 1500 ms). */
-  errorMs?: number;
+  /** The name errors' timing (`look.shell`), read live. */
+  timing: NameErrorTiming;
+}
+
+/** How long a name error shows, ms (`look.shell.nameErrorMs`; v2's 1500). */
+export interface NameErrorTiming {
+  nameErrorMs: number;
 }
 
 /** The name errors' copy, by `validateName`'s error. */
@@ -38,7 +43,6 @@ export function createPlayerMenu(opts: PlayerMenuOptions): PlayerMenu {
   let mode: 'list' | 'entry' = 'list';
   let focus = 0;
   let error: { text: string; at: number } | null = null;
-  const errorMs = opts.errorMs ?? 1500;
   const hasProfiles = () => opts.db.all().length > 0;
   const rows = () => [
     ...opts.db.all().map((p) => `${p.name.toUpperCase()}   ${p.coins} GOLD`),
@@ -53,7 +57,7 @@ export function createPlayerMenu(opts: PlayerMenuOptions): PlayerMenu {
     },
     view(now) {
       if (mode === 'entry') {
-        const shown = error && now - error.at < errorMs ? error.text : null;
+        const shown = error && now - error.at < opts.timing.nameErrorMs ? error.text : null;
         return { mode, error: shown, canGoBack: hasProfiles() };
       }
       return { mode, rows: rows(), focus };
