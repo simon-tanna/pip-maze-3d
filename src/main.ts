@@ -178,8 +178,7 @@ function createShell(): Shell {
  * level, or after the last level's Final Win a new run.
  */
 async function boot(shell: Shell): Promise<void> {
-  const { container, machine, hudLayer, iris, screens, win, scene, camera, project, clock } =
-    shell;
+  const { container, machine, hudLayer, iris, screens, win, scene, camera, project, clock } = shell;
   const view = createRenderer(container, scene, camera);
   const { renderer } = view;
   scene.environment = createPaletteEnvironment(renderer);

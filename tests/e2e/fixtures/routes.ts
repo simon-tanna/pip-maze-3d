@@ -911,7 +911,7 @@ export function chestLeg(route: Route): Leg {
 
 /**
  * `query` (a route's, or `''` for an unpinned run) plus the dev-only `?last=N`, so the
- * end card follows level N instead of the last level: `game.boot(withLast(LEVEL_1, 1))`.
+ * Final Win follows level N instead of the last level: `game.boot(withLast(LEVEL_1, 1))`.
  */
 export function withLast(route: Route | string, last: number): string {
   const query = typeof route === 'string' ? route : route.query;

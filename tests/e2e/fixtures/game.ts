@@ -11,7 +11,8 @@
  * `boot` passes the dev-only `?shell=off` (`withShellOff`) unless `{ shell: true }`, so a
  * spec boots straight into play, past the Player and Title screens (from ticket 09).
  * `boot` pauses the rAF-driven advance, so the simulation only moves when a spec calls
- * `advance` / `walk`: every run of a spec sees the same ticks. Read anything else off
+ * `advance` / `walk` / `continueWin`: every run of a spec sees the same ticks. Every chest
+ * leads to a Win, which waits for a key: `continueWin()` presses through it. Read anything else off
  * `game.page` with `page.evaluate(() => window.__game…)`.
  */
 import { expect, test as base } from '@playwright/test';
@@ -58,9 +59,19 @@ export interface GameDriver {
    * where each SwiftShader frame can cost a second under load).
    */
   walk(moves: readonly Move[], opts?: { frames?: 'every' | 'last' }): Promise<SimSnapshot>;
+  /**
+   * Press on from a Win: wait for `win` with its input lock over (`winLocked` false), then
+   * press Enter (a real keydown), which takes the machine to `closing`. Paused (the default),
+   * it advances tick by tick, unrendered, so the press lands on the first unlocked tick;
+   * running, it waits on animation frames. Call it from `leaving` or `win`.
+   */
+  continueWin(): Promise<SimSnapshot>;
   /** The camera's world position. */
   camera(): Promise<{ x: number; y: number; z: number }>;
 }
+
+/** Ticks `continueWin` will advance before giving up (60 s of sim time). */
+const WIN_TICK_LIMIT = 3600;
 
 /** The data-ready wait: DPR-3 boots under 4 parallel SwiftShader workers can need it. */
 export const BOOT_TIMEOUT = 20_000;
@@ -117,6 +128,33 @@ function createDriver(page: Page): GameDriver {
         // A walk that ends on a key ends after its hit-stop: what follows runs on live ticks.
         ['settle'],
       ]);
+    },
+    async continueWin() {
+      const ready = await page.evaluate((limit) => {
+        const s = (window as unknown as DevGameWindow).__game.sim;
+        const waiting = () => {
+          const snap = s.snapshot();
+          return snap.machine !== 'win' || snap.winLocked;
+        };
+        if (!s.snapshot().paused) return false;
+        for (let i = 0; waiting(); i++) {
+          if (i >= limit) throw new Error(`continueWin: no unlocked Win in ${limit} ticks`);
+          s.advance(1, { render: false }); // one tick
+        }
+        return true;
+      }, WIN_TICK_LIMIT);
+      if (!ready) {
+        await page.waitForFunction(() => {
+          const snap = (window as unknown as DevGameWindow).__game.sim.snapshot();
+          return snap.machine === 'win' && !snap.winLocked;
+        });
+      }
+      return page.evaluate(() => {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { code: 'Enter', key: 'Enter', cancelable: true }),
+        );
+        return (window as unknown as DevGameWindow).__game.sim.snapshot();
+      });
     },
     camera: () =>
       page.evaluate(() => {

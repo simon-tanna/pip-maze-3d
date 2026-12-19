@@ -5,7 +5,8 @@
  * start (the sim's `step` event), so held-key chaining stops exactly there. Hazards ignore
  * the hero (still drawn and animated), so a wall-clock walk can't die on a timing it
  * doesn't control. Level transitions and key hit-stops are waited out and stay in the
- * recorded frames.
+ * recorded frames. Between levels the walk presses through each Win (Enter, once its input
+ * lock is over), as a player would.
  */
 import type { Page } from '@playwright/test';
 import type { FrameSummary } from '../../../src/render/frame-stats';
@@ -43,18 +44,18 @@ interface RealtimeWindow extends DevGameWindow {
 }
 
 /**
- * Walk `levels` in order in real time on the page's running game (booted unpaused). The
- * frame stats reset once the first level plays and are read when the last walk ends, or,
- * with `untilEnded`, once the machine reaches `ended` (the last chest's transition and
- * the end card included).
+ * Walk `levels` in order in real time on the page's running game (booted unpaused), pressing
+ * through the Win after every level but the last. The frame stats reset once the first level
+ * plays and are read when the last walk ends, or, with `untilFinalWin`, once the machine
+ * reaches the Final Win (the last chest's delay included).
  */
 export function walkRealTime(
   page: Page,
   levels: WalkLevel[],
-  opts: { untilEnded?: boolean } = {},
+  opts: { untilFinalWin?: boolean } = {},
 ): Promise<WalkResult> {
   return page.evaluate(
-    async ({ levels, untilEnded }) => {
+    async ({ levels, untilFinalWin }) => {
       const g = (window as unknown as RealtimeWindow).__game;
       const { sim } = g;
       const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
@@ -110,9 +111,20 @@ export function walkRealTime(
         requestAnimationFrame(sample);
       };
 
+      /** Press on from the Win once its lock is over (a real keydown, as `continueWin`). */
+      const continueWin = async () => {
+        await until(() => {
+          const s = sim.snapshot();
+          return s.machine === 'win' && !s.winLocked;
+        }, 'an unlocked Win');
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { code: 'Enter', key: 'Enter', cancelable: true }),
+        );
+      };
+
       sim.hazardsOff(true);
       let first = true;
-      for (const level of levels) {
+      for (const [i, level] of levels.entries()) {
         await until(
           () => sim.snapshot().levelIndex === level.index && idle(),
           `level ${level.index} to play`,
@@ -137,11 +149,17 @@ export function walkRealTime(
         if (tile.col !== level.end.col || tile.row !== level.end.row) {
           throw new Error(`walk: level ${level.index} ended on ${tile.col},${tile.row}`);
         }
+        if (i < levels.length - 1) await continueWin();
       }
-      if (untilEnded) await until(() => sim.snapshot().machine === 'ended', 'the end card');
+      if (untilFinalWin) {
+        await until(() => {
+          const s = sim.snapshot();
+          return s.machine === 'win' && s.final;
+        }, 'the Final Win');
+      }
       sampling = false;
       return { ...g.stats.summary(), peakTriangles, peakPrograms, worstGap };
     },
-    { levels, untilEnded: opts.untilEnded ?? false },
+    { levels, untilFinalWin: opts.untilFinalWin ?? false },
   );
 }

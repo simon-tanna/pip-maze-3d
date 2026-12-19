@@ -310,18 +310,19 @@ const memory = (page: Page) =>
     return { geometries, textures };
   });
 
-test('geometries and textures return to the baseline after a pinned level 3 → 4 → restart', async ({
+test('geometries and textures return to the baseline after a pinned level 3 → 4 → Final Win → 3', async ({
   game,
 }) => {
-  test.slow(); // levels 3 and 4, walked to their chests, then a restart
+  test.slow(); // levels 3 and 4, walked to their chests, then a new run
   const { page } = game;
-  await game.boot(withLast(LEVEL_3, 4)); // the end card after level 4, as before levels 5–8
+  await game.boot(withLast(LEVEL_3, 4)); // the Final Win after level 4: a mummy level in the cycle
   await game.advance(100);
   const baseline = await memory(page);
   await game.hazardsOff(true);
   expect(await game.walk(routeMoves(LEVEL_3), { frames: 'last' })).toMatchObject({
     machine: 'leaving',
   });
+  await game.continueWin();
   expect(await untilState(game, 'playing')).toMatchObject({ levelIndex: 4 });
   // Level 4 of this run is `levelSeed(LEVEL_3.seed, 4)`: walk its own fair route.
   const level = await page.evaluate(() => (window as unknown as Win).__game.level);
@@ -329,8 +330,7 @@ test('geometries and textures return to the baseline after a pinned level 3 → 
   expect(await game.walk(fairMoves(level), { frames: 'last' })).toMatchObject({
     machine: 'leaving',
   });
-  await untilState(game, 'ended');
-  await game.tap('east');
+  expect(await game.continueWin()).toMatchObject({ final: true, machine: 'closing' });
   await untilState(game, 'playing');
   await game.advance(100);
   expect(await game.snapshot()).toMatchObject({ levelIndex: 3, machine: 'playing' });

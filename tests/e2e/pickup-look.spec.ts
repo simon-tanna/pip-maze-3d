@@ -194,7 +194,7 @@ test.describe('under reduced motion', () => {
       expect(await shake(page)).toEqual({ x: 0, y: 0 });
       await tick(game);
     }
-    // The chest still opens (before the instant cut at 350 ms rebuilds the level).
+    // The chest still opens (the Win holds the level until a key).
     await game.advance(80);
     expect((await node(page, 'chest_lid')).pitch).toBeCloseTo((-110 * Math.PI) / 180, 3);
   });

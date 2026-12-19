@@ -23,14 +23,7 @@ import type { RunStart } from '@core/run-seed';
 import type { Sim } from './sim';
 
 export type MachineState =
-  | 'loading'
-  | 'building'
-  | 'entering'
-  | 'playing'
-  | 'leaving'
-  | 'win'
-  | 'closing'
-  | 'failed';
+  'loading' | 'building' | 'entering' | 'playing' | 'leaving' | 'win' | 'closing' | 'failed';
 
 const NEXT: Readonly<Record<MachineState, readonly MachineState[]>> = {
   loading: ['building', 'failed'],

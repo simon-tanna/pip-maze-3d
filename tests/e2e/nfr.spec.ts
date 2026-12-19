@@ -7,7 +7,7 @@
  *
  * 1. **Frame time, levels 0–4.** One boot of the pinned run (`LEVEL_0`, base seed 42),
  *    then every level's route start → keys → chest walked in real time
- *    (`fixtures/realtime.ts`), transitions included, until the end card. Records
+ *    (`fixtures/realtime.ts`), transitions and Wins included, until the Final Win. Records
  *    `__game.stats.summary()` (target p95 ≤ 16.7 ms, a soft gate), the rig guard's
  *    violations and the programs count against its post-boot baseline.
  * 2. **Load.** Navigation → first `playing` (`body[data-ready]`, set on the machine's first
@@ -77,7 +77,7 @@ const median = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length
 
 test('frame time and programs over a full levels 0–4 run', async ({ page }) => {
   test.setTimeout(300_000);
-  // Levels 0–4 only, ended by `?last=4`, until the seven-mummy NFR run (M3 ticket 18).
+  // Levels 0–4 only, to the Final Win by `?last=4`, until the seven-mummy NFR run (M3 ticket 18).
   await page.goto(`/${withShellOff(withLast(LEVEL_0, 4))}`);
   await waitReady(page);
   const gpu = await requireGpu(page);
@@ -85,7 +85,7 @@ test('frame time and programs over a full levels 0–4 run', async ({ page }) =>
   const walk = await walkRealTime(
     page,
     routes.map((r) => walkLevel(r, routeMoves(r))),
-    { untilEnded: true },
+    { untilFinalWin: true },
   );
   const guard = await page.evaluate(() => {
     const g = (window as unknown as NfrWindow).__game;
