@@ -74,7 +74,7 @@ describe('levels harness', () => {
         expect(generateLevel(b.i, b.seed, configs)).toEqual(generateLevel(b.i, b.seed));
       }
     }
-  });
+  }, 60_000); // ~2.3 s alone; past the 5 s default when the machine is loaded
 
   it('smoke: runs a several-mummy level and a candidate level headless', () => {
     const r5 = levelReport('5', 5, runSeeds(5, 3), 30);
