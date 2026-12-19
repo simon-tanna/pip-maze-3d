@@ -17,13 +17,11 @@
  *
  * Pure (no three.js): render code feeds it the interpolated sim positions.
  */
+import type { WorldXZ } from '@core/grid';
 import type { MummyState } from '@core/mummy-ai';
 
-/** One mummy as the sidestep sees it. */
-export interface SidestepMummy {
-  /** Its interpolated sim position, world XZ. */
-  x: number;
-  z: number;
+/** One mummy as the sidestep sees it, at its interpolated sim position (world XZ). */
+export interface SidestepMummy extends WorldXZ {
   state: MummyState;
   /** Its direction of travel (its facing when standing), a unit world XZ vector. */
   dirX: number;
@@ -42,9 +40,7 @@ export interface SidestepTunables {
 }
 
 /** A body's drawn offset from its sim position (world XZ, m) and its shoulder turn (rad). */
-export interface Sidestep {
-  x: number;
-  z: number;
+export interface Sidestep extends WorldXZ {
   yaw: number;
 }
 
@@ -109,9 +105,7 @@ export function sidesteps(mummies: readonly SidestepMummy[], tune: SidestepTunab
 }
 
 /** A unit world XZ direction, and whether it came from the in-line rule. */
-interface Side {
-  x: number;
-  z: number;
+interface Side extends WorldXZ {
   inLine: boolean;
 }
 
