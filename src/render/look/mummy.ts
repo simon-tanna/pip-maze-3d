@@ -43,6 +43,12 @@ export const mummy = section(
     chaseGlow: 5.35,
     /** … and the search fade back to patrol, ms. */
     searchFadeMs: 1200,
+    /**
+     * M3 (the several-mummies prototype's eyes B): when n live mummies glow above
+     * `bloomLine`, each is drawn at `bloomLine + (glow − bloomLine) / n^normPower`.
+     */
+    bloomLine: 2,
+    normPower: 0.5,
     /** `CURSE_DARK` rim strength and power; linen roughness. */
     rimStrength: 0.6,
     rimPower: 2.5,
@@ -118,6 +124,8 @@ export const mummy = section(
     alertPeakAt: [0, 1, 0.01],
     chaseGlow: [0, 8, 0.05],
     searchFadeMs: [0, 3000, 10],
+    bloomLine: [0, 4, 0.05],
+    normPower: [0, 1.5, 0.05],
     rimStrength: [0, 2, 0.01],
     rimPower: [0.5, 6, 0.1],
     roughness: [0, 1, 0.01],

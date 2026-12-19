@@ -289,6 +289,72 @@ describe('mummy eyes: CURSE emissive per state over time', () => {
   });
 });
 
+describe('mummy eyes: normalised by count (several above the bloom line)', () => {
+  /** Slot `i`'s drawn eye: the pose's glow, checked against its CURSE material. */
+  const drawn = (v: ReturnType<typeof view>, i: number) => {
+    let eye: MeshStandardMaterial | null = null;
+    // By position: the model's own meshes are named `mummy`, `mummy_1`, … too.
+    v.group.getObjectByName('mummies')?.children[i]?.traverse((o) => {
+      const mat = (o as Mesh).material as MeshStandardMaterial | undefined;
+      if ((o as Mesh).isMesh && mat?.name === 'CURSE') eye = mat;
+    });
+    const glow = v.pose(i)?.eyeGlow ?? NaN;
+    expect((eye as MeshStandardMaterial | null)?.emissiveIntensity).toBeCloseTo(glow, 9);
+    return glow;
+  };
+  const crowd = (...states: MummyState[]) => states.map((state, index) => mummy(state, { index }));
+
+  it('holds the bloom line (2) and the count power (0.5)', () => {
+    expect(look.mummy.bloomLine).toBe(2);
+    expect(look.mummy.normPower).toBe(0.5);
+  });
+
+  it('one mummy above the line is M2’s exact glow', () => {
+    const v = view();
+    v.build([]);
+    v.update(crowd('chase'), frame(0));
+    expect(drawn(v, 0)).toBe(5.35);
+    v.update(crowd('chase', 'patrol', 'return'), frame(10));
+    expect([0, 1, 2].map((i) => drawn(v, i))).toEqual([5.35, 1.85, 1.85]);
+  });
+
+  it('two chasers: 2 + 3.35 / √2 each; four: 2 + 3.35 / 2 each', () => {
+    const v = view();
+    v.build([]);
+    v.update(crowd('chase', 'chase'), frame(0));
+    expect(drawn(v, 0)).toBeCloseTo(4.3688077, 6);
+    expect(drawn(v, 1)).toBeCloseTo(4.3688077, 6);
+    v.build([]);
+    v.update(crowd('chase', 'chase', 'chase', 'chase'), frame(0));
+    for (const i of [0, 1, 2, 3]) expect(drawn(v, i)).toBeCloseTo(3.675, 9);
+  });
+
+  it('patrol eyes (under the line) neither count nor change', () => {
+    const v = view();
+    v.build([]);
+    v.update(crowd('patrol', 'chase', 'patrol', 'chase', 'return'), frame(0));
+    expect([0, 1, 2, 3, 4].map((i) => drawn(v, i))).toEqual([
+      1.85,
+      expect.closeTo(4.3688077, 6),
+      1.85,
+      expect.closeTo(4.3688077, 6),
+      1.85,
+    ]);
+  });
+
+  it('a crumbling mummy neither counts nor is normalised', () => {
+    const v = view();
+    warmed(v.group);
+    v.build([]);
+    v.update(crowd('chase', 'chase'), frame(900));
+    v.died(1, 1000);
+    const now = [mummy('chase', { index: 0 }), mummy('chase', { index: 1, alive: false })];
+    v.update(now, frame(1150));
+    expect(drawn(v, 0)).toBe(5.35);
+    expect(drawn(v, 1)).toBeCloseTo(5.35 / 2, 6);
+  });
+});
+
 describe('mummy crumble', () => {
   const m = look.mummy;
 
