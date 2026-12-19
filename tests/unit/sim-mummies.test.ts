@@ -588,6 +588,8 @@ describe('determinism, hit-stop and luring', () => {
 });
 
 describe('the hero out of play (SimOptions.heroInPlay, ticket 09)', () => {
+  // The sim's own gate, on a crafted map. The spec's pinned level-4 boot through the
+  // director is in director.test.ts ("on a pinned level-4 boot, …").
   // The start (1,1) in plain sight of a mummy patrolling (4..6, 1), three tiles away.
   // prettier-ignore
   const OPEN: TileMap = [
