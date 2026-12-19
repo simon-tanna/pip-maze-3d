@@ -1,5 +1,5 @@
 /**
- * The shared e2e fixture's data: one pinned base seed and, for each slice level 0–4, a
+ * The shared e2e fixture's data: one pinned base seed and, for each level 0–8, a
  * route start → key (→ key2) → chest as press sequences, with a coin leg wherever a coin
  * lies on the way (levels 0 and 1 start with one). Every e2e spec walks these.
  * Level i's seed is `levelSeed(42, i)`, so each route serves both a pinned
@@ -21,7 +21,7 @@ export interface Tile {
 }
 
 export interface Leg {
-  /** `key2` is the second key (levels 3–4): hidden until key 1 is collected. */
+  /** `key2` is the second key (levels 3 and up): hidden until key 1 is collected. */
   to: 'coin' | 'key' | 'key2' | 'chest';
   /** Where the leg ends: the pickup's tile. */
   tile: Tile;
@@ -380,7 +380,337 @@ export const LEVEL_4: Route = {
   ],
 };
 
-export const ROUTES = [LEVEL_0, LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4] as const;
+/**
+ * Level 5 of the pinned run (seed `levelSeed(42, 5)`): two keys and 2 mummies, patrolling
+ * cols 7–10 of row 1; cols 22–25 of row 13. Found by a search that steers off hazards and
+ * patrols; specs walk it under `hazardsOff(true)`.
+ */
+export const LEVEL_5: Route = {
+  level: 5,
+  seed: 3022023119,
+  query: `?seed=3022023119&level=5`,
+  start: { col: 1, row: 1 },
+  wallFromStart: 'north',
+  legs: [
+    {
+      to: 'key',
+      tile: { col: 17, row: 5 },
+      moves: [
+        ['east', 4],
+        ['south', 2],
+        ['east', 2],
+        ['south', 2],
+        ['east', 2],
+        ['south', 2],
+        ['east', 2],
+        ['north', 2],
+        ['east', 2],
+        ['north', 4],
+        ['east', 2],
+        ['south', 4],
+        ['east', 2],
+      ],
+      hazards: ['blade@4,1', 'flame@8,5', 'flame@13,2'],
+    },
+    {
+      to: 'key2',
+      tile: { col: 31, row: 1 },
+      moves: [
+        ['east', 8],
+        ['north', 4],
+        ['east', 2],
+        ['south', 2],
+        ['east', 2],
+        ['north', 2],
+        ['east', 2],
+      ],
+      hazards: [
+        'flame@18,5',
+        'wallSpike@23,5',
+        'spike@25,4',
+        'flame@25,1',
+        'wallSpike@27,2',
+        'flame@29,1',
+      ],
+    },
+    {
+      to: 'coin',
+      tile: { col: 36, row: 11 },
+      moves: [
+        ['south', 4],
+        ['east', 6],
+        ['south', 6],
+        ['west', 1],
+      ],
+      hazards: ['spike@31,2', 'spike@31,5', 'wallSpike@34,5', 'spike@37,10'],
+    },
+    {
+      to: 'chest',
+      tile: { col: 35, row: 8 },
+      moves: [
+        ['west', 1],
+        ['north', 3],
+      ],
+      hazards: ['flame@35,10'],
+    },
+  ],
+};
+
+/**
+ * Level 6 of the pinned run (seed `levelSeed(42, 6)`): two keys and 3 mummies, patrolling
+ * cols 13–16 of row 7; cols 1–3 of row 11; cols 22–24 of row 3. Found by a search that
+ * steers off hazards and patrols; specs walk it under `hazardsOff(true)`.
+ */
+export const LEVEL_6: Route = {
+  level: 6,
+  seed: 4147109576,
+  query: `?seed=4147109576&level=6`,
+  start: { col: 1, row: 1 },
+  wallFromStart: 'north',
+  legs: [
+    {
+      to: 'key',
+      tile: { col: 11, row: 13 },
+      moves: [
+        ['east', 4],
+        ['south', 2],
+        ['east', 2],
+        ['south', 3],
+        ['east', 2],
+        ['south', 5],
+        ['west', 2],
+        ['south', 2],
+        ['east', 4],
+      ],
+      hazards: ['spike@6,3', 'flame@9,10', 'spike@7,11', 'blade@9,13'],
+    },
+    {
+      to: 'key2',
+      tile: { col: 23, row: 9 },
+      moves: [
+        ['east', 2],
+        ['north', 4],
+        ['east', 2],
+        ['north', 2],
+        ['east', 8],
+        ['south', 2],
+      ],
+      hazards: ['flame@13,11'],
+    },
+    {
+      to: 'chest',
+      tile: { col: 35, row: 1 },
+      moves: [
+        ['south', 4],
+        ['east', 8],
+        ['north', 8],
+        ['east', 6],
+        ['north', 4],
+        ['west', 2],
+      ],
+      hazards: ['flame@23,11', 'flame@37,3'],
+    },
+  ],
+};
+
+/**
+ * Level 7 of the pinned run (seed `levelSeed(42, 7)`): two keys and 4 mummies, patrolling
+ * cols 31–33 of row 5; cols 33–37 of row 9; cols 7–9 of row 7; cols 7–11 of row 5. Found by
+ * a search that steers off hazards and patrols; specs walk it under `hazardsOff(true)`.
+ */
+export const LEVEL_7: Route = {
+  level: 7,
+  seed: 2389943594,
+  query: `?seed=2389943594&level=7`,
+  start: { col: 1, row: 1 },
+  wallFromStart: 'north',
+  legs: [
+    {
+      to: 'key',
+      tile: { col: 7, row: 9 },
+      moves: [
+        ['east', 4],
+        ['south', 4],
+        ['west', 2],
+        ['north', 2],
+        ['west', 2],
+        ['south', 4],
+        ['east', 2],
+        ['south', 6],
+        ['east', 4],
+        ['north', 4],
+      ],
+      hazards: [
+        'blade@4,1',
+        'flame@5,4',
+        'spike@2,3',
+        'flame@1,5',
+        'spike@2,7',
+        'flame@3,11',
+        'wallSpike@4,13',
+        'flame@7,13',
+      ],
+    },
+    {
+      to: 'coin',
+      tile: { col: 13, row: 7 },
+      moves: [
+        ['south', 2],
+        ['east', 4],
+        ['south', 2],
+        ['east', 4],
+        ['north', 4],
+        ['west', 2],
+        ['north', 2],
+      ],
+      hazards: [],
+    },
+    {
+      to: 'key2',
+      tile: { col: 16, row: 1 },
+      moves: [
+        ['east', 4],
+        ['south', 2],
+        ['east', 2],
+        ['north', 4],
+        ['west', 4],
+        ['north', 2],
+        ['west', 2],
+        ['north', 2],
+        ['east', 3],
+      ],
+      hazards: ['wallSpike@14,7', 'spike@15,5', 'wallSpike@14,3', 'blade@14,1'],
+    },
+    { to: 'coin', tile: { col: 17, row: 1 }, moves: [['east', 1]], hazards: [] },
+    {
+      to: 'chest',
+      tile: { col: 37, row: 1 },
+      moves: [
+        ['south', 2],
+        ['east', 2],
+        ['north', 2],
+        ['east', 14],
+        ['south', 2],
+        ['east', 2],
+        ['south', 4],
+        ['east', 2],
+        ['north', 6],
+      ],
+      hazards: ['spike@18,3', 'spike@21,1', 'flame@24,1', 'wallSpike@28,1', 'blade@31,1'],
+    },
+  ],
+};
+
+/**
+ * Level 8 of the pinned run (seed `levelSeed(42, 8)`): two keys and 5 mummies, patrolling
+ * cols 17–21 of row 5; cols 35–37 of row 13; cols 10–15 of row 3; cols 1–5 of row 11; cols
+ * 25–27 of row 6. Found by a search that steers off hazards and patrols; specs walk it
+ * under `hazardsOff(true)`.
+ */
+export const LEVEL_8: Route = {
+  level: 8,
+  seed: 2865258943,
+  query: `?seed=2865258943&level=8`,
+  start: { col: 1, row: 1 },
+  wallFromStart: 'north',
+  legs: [
+    {
+      to: 'key',
+      tile: { col: 8, row: 1 },
+      moves: [
+        ['south', 4],
+        ['east', 2],
+        ['south', 4],
+        ['east', 2],
+        ['north', 4],
+        ['east', 2],
+        ['north', 2],
+        ['west', 4],
+        ['north', 2],
+        ['east', 5],
+      ],
+      hazards: [
+        'wallSpike@1,4',
+        'flame@3,6',
+        'flame@3,9',
+        'flame@5,7',
+        'wallSpike@6,5',
+        'spike@5,3',
+        'flame@3,2',
+        'flame@5,1',
+      ],
+    },
+    {
+      to: 'key2',
+      tile: { col: 31, row: 1 },
+      moves: [
+        ['east', 5],
+        ['south', 2],
+        ['east', 2],
+        ['south', 4],
+        ['west', 4],
+        ['south', 2],
+        ['west', 2],
+        ['north', 2],
+        ['west', 2],
+        ['south', 4],
+        ['east', 2],
+        ['south', 2],
+        ['east', 2],
+        ['north', 2],
+        ['east', 4],
+        ['south', 2],
+        ['east', 2],
+        ['north', 2],
+        ['east', 6],
+        ['north', 2],
+        ['east', 10],
+        ['north', 2],
+        ['west', 2],
+        ['north', 2],
+        ['east', 2],
+        ['north', 4],
+        ['west', 2],
+      ],
+      hazards: [
+        'flame@11,1',
+        'mummy@13,3',
+        'flame@7,10',
+        'wallSpike@28,9',
+        'spike@31,6',
+        'spike@33,4',
+      ],
+    },
+    {
+      to: 'chest',
+      tile: { col: 36, row: 1 },
+      moves: [
+        ['east', 2],
+        ['south', 4],
+        ['west', 2],
+        ['south', 2],
+        ['east', 2],
+        ['south', 2],
+        ['east', 4],
+        ['north', 8],
+        ['west', 1],
+      ],
+      hazards: ['spike@33,4', 'spike@31,6', 'spike@37,7', 'wallSpike@37,4', 'flame@37,1'],
+    },
+  ],
+};
+
+export const ROUTES = [
+  LEVEL_0,
+  LEVEL_1,
+  LEVEL_2,
+  LEVEL_3,
+  LEVEL_4,
+  LEVEL_5,
+  LEVEL_6,
+  LEVEL_7,
+  LEVEL_8,
+] as const;
 
 /** The leg that ends on the chest (always the last). */
 export function chestLeg(route: Route): Leg {
@@ -391,7 +721,7 @@ export function chestLeg(route: Route): Leg {
 
 /**
  * `query` (a route's, or `''` for an unpinned run) plus the dev-only `?last=N`, so the
- * end card follows level N instead of level 4: `game.boot(withLast(LEVEL_1, 1))`.
+ * end card follows level N instead of the last level: `game.boot(withLast(LEVEL_1, 1))`.
  */
 export function withLast(route: Route | string, last: number): string {
   const query = typeof route === 'string' ? route : route.query;
