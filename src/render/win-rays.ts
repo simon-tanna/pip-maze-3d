@@ -31,13 +31,8 @@ import { look } from './look';
 import { color, P } from './palette';
 import { warmOnce } from './warm';
 
-/** The rays' wedges and each wedge's share of its slot (the prototype's 2π / 14 / 2.6). */
+/** The rays' wedges (their shape is `look.shell`'s `rayShare` and `rayInner`). */
 export const RAY_COUNT = 14;
-const RAY_SHARE = 1 / 2.6;
-/** Ray falloff: full inside this radius, none at the edge (px of the 512² map). */
-const RAY_INNER = 20;
-/** The glow's middle stop: `SHADOW`'s luminance at this fraction of the radius. */
-const GLOW_MID = 0.35;
 
 /** States the rays show in. */
 const SHOWN: ReadonlySet<MachineState> = new Set<MachineState>(['win', 'closing']);
@@ -85,12 +80,16 @@ function mapTexture(size: number, value: (x: number, y: number) => number): Data
   return texture;
 }
 
-/** 14 wedges, each with a radial falloff from full (r ≤ 20) to none (r = 256). */
+/**
+ * 14 wedges, each `rayShare` of its slot, with a radial falloff from full (r ≤ `rayInner`
+ * px of a 512² map) to none (r = 256). Reads `look.shell` when called.
+ */
 export function raysTexture(size = 512): DataTexture {
+  const { rayShare, rayInner } = look.shell;
   const c = size / 2;
   const slot = (Math.PI * 2) / RAY_COUNT;
-  const arc = slot * RAY_SHARE;
-  const inner = (RAY_INNER / 256) * c;
+  const arc = slot * rayShare;
+  const inner = (rayInner / 256) * c;
   return mapTexture(size, (x, y) => {
     const dx = x + 0.5 - c;
     const dy = y + 0.5 - c;
@@ -110,16 +109,18 @@ function luminance(hex: string): number {
   return 0.2126 * ch(0) + 0.7152 * ch(1) + 0.0722 * ch(2);
 }
 
-/** A radial falloff: full at the centre, `SHADOW`'s luminance at 0.35, none at the edge. */
+/**
+ * A radial falloff: full at the centre, `SHADOW`'s luminance at `glowMid` of the radius,
+ * none at the edge. Reads `look.shell` when called.
+ */
 export function glowTexture(size = 256): DataTexture {
+  const { glowMid } = look.shell;
   const c = size / 2;
   const mid = luminance(P.SHADOW);
   return mapTexture(size, (x, y) => {
     const t = Math.hypot(x + 0.5 - c, y + 0.5 - c) / c;
     if (t >= 1) return 0;
-    return t <= GLOW_MID
-      ? 1 + (mid - 1) * (t / GLOW_MID)
-      : mid * (1 - (t - GLOW_MID) / (1 - GLOW_MID));
+    return t <= glowMid ? 1 + (mid - 1) * (t / glowMid) : mid * (1 - (t - glowMid) / (1 - glowMid));
   });
 }
 

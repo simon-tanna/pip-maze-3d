@@ -175,4 +175,25 @@ describe('win rays textures', () => {
     expect(at(t, 128 + Math.round(0.35 * 128), 128)).toBeCloseTo(255 * lum, -1);
     expect(at(t, 255, 128)).toBeLessThan(3);
   });
+
+  it('takes its shape from look.shell when built (rayShare, rayInner, glowMid)', () => {
+    const s = look.shell;
+    const saved = { rayShare: s.rayShare, rayInner: s.rayInner, glowMid: s.glowMid };
+    try {
+      s.glowMid = 0.6;
+      const shadow = color('SHADOW').convertLinearToSRGB();
+      const lum = 0.2126 * shadow.r + 0.7152 * shadow.g + 0.0722 * shadow.b;
+      expect(at(glowTexture(), 128 + Math.round(0.6 * 128), 128)).toBeCloseTo(255 * lum, -1);
+      s.rayInner = 100;
+      s.rayShare = 0.5;
+      const t = raysTexture();
+      // A wedge's middle is now at π/14/2: full out to 100 px.
+      const mid = Math.PI / RAY_COUNT / 2;
+      const px = (r: number) =>
+        at(t, Math.floor(256 + r * Math.cos(mid)), Math.floor(256 + r * Math.sin(mid)));
+      expect(px(90)).toBeGreaterThan(245);
+    } finally {
+      Object.assign(s, saved);
+    }
+  });
 });
