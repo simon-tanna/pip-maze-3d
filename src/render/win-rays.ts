@@ -162,15 +162,23 @@ export function createWinRays(): WinRays {
   const gold = color('GOLD');
   const fire = color('FIRE');
 
+  const reveal = (final: boolean, atMs: number) => {
+    tint = final ? 'FIRE' : 'GOLD';
+    shownAt = atMs;
+    rays.visible = glow.visible = true;
+  };
+  /** The billboards' size, live from `look.shell`. */
+  const resize = () => {
+    const s = look.shell;
+    rays.scale.setScalar(s.raySize);
+    glow.scale.setScalar(s.raySize * s.glowScale);
+  };
+
   const api: WinRays = {
     group,
     show(final, atMs) {
-      tint = final ? 'FIRE' : 'GOLD';
-      shownAt = atMs;
-      rays.visible = glow.visible = true;
-      const s = look.shell;
-      rays.scale.setScalar(s.raySize);
-      glow.scale.setScalar(s.raySize * s.glowScale);
+      reveal(final, atMs);
+      resize();
     },
     hide() {
       tint = null;
@@ -184,7 +192,7 @@ export function createWinRays(): WinRays {
     },
     update(f) {
       const want = SHOWN.has(f.state);
-      if (want && tint === null) api.show(f.final, f.timeMs);
+      if (want && tint === null) reveal(f.final, f.timeMs);
       else if (!want && tint !== null) api.hide();
       if (tint === null) return;
       const s = look.shell;
@@ -197,8 +205,7 @@ export function createWinRays(): WinRays {
         m.position.set(f.hero.x, s.centreLift, f.hero.z - s.behindPip);
         m.quaternion.copy(f.cameraQuaternion);
       }
-      rays.scale.setScalar(s.raySize);
-      glow.scale.setScalar(s.raySize * s.glowScale);
+      resize();
       if (!f.reduced) rays.rotateZ((Math.PI * 2 * since) / 1000 / s.raySpinS);
     },
   };
