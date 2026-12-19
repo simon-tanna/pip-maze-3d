@@ -1,6 +1,6 @@
 /**
  * The hero view: Pip (`characters/pip.glb`, ticket 10), a skinned character with the clips
- * `idle` and `walk`.
+ * `idle`, `walk` and `win`.
  *
  * - It draws the simulation's interpolated position and turns to each new facing by the
  *   shortest arc over `look.hero.turnMs` of render time. The turn is render-only: the
@@ -25,6 +25,10 @@
  *   mummy kill flashes `CURSE` at `look.hero.curseFlash` instead of `CREAM`, and knocks Pip
  *   along `hero − from` (away from the mummy), falling back to opposite-facing when the
  *   centres are within `KNOCKBACK_FALLBACK_M`. The colour is a uniform: no new program.
+ * - The Win (M3 ticket 15): while `winning` (the `win` and `closing` states) Pip turns to
+ *   face south, toward the push-in's camera (render only; the sim's facing is unchanged),
+ *   and crossfades from `idle` to `win` over `look.shell.winCrossfadeMs`. Under reduced
+ *   motion it snaps to `win` and holds frame 0. On the next level it cuts straight to idle.
  */
 import {
   AnimationClip,
@@ -94,6 +98,8 @@ export interface HeroFrame {
   diedAtMs?: number | null;
   /** What killed the hero (`sim.heroDeathCause()`); null or absent: none, or M1's defaults. */
   cause?: DeathCause | null;
+  /** The Win (`win` and `closing`): face south (render only) and play `win`. Absent: false. */
+  winning?: boolean;
 }
 
 /** The hero frame at `alpha`, read from the simulation (`main.ts` draws exactly this). */
@@ -205,13 +211,16 @@ function deathPose(
   return out;
 }
 
-export type HeroClip = 'idle' | 'walk';
+export type HeroClip = 'idle' | 'walk' | 'win';
 
 /** The animator's state, for tests and the dev `__game` handle. */
 export interface HeroAnim {
   clip: HeroClip;
   idleWeight: number;
   walkWeight: number;
+  winWeight: number;
+  /** Where the `win` clip is, s (held at 0 under reduced motion). */
+  winTime: number;
   /** Position in the walk cycle, 0–1 (0.5 is the second footfall). */
   walkPhase: number;
 }
@@ -359,15 +368,17 @@ export function createHeroView(character: Character, opts: HeroViewOptions = {})
   };
   const idle = action('idle');
   const walk = action('walk');
+  const win = action('win');
   walk.setDuration(WALK_CYCLE_S);
   idle.play();
   let current: HeroClip = 'idle';
-  const actions = { idle, walk };
+  const actions = { idle, walk, win };
   let lastMs: number | null = null;
   let wasFallen = false;
+  let wasWinning = false;
 
-  const fadeTo = (next: HeroClip) => {
-    const fade = look.hero.fadeMs / 1000;
+  const fadeTo = (next: HeroClip, fadeMs = look.hero.fadeMs) => {
+    const fade = fadeMs / 1000;
     actions[current].fadeOut(fade);
     // reset() re-enables an action a previous fade-out disabled; it keeps walk's time scale.
     actions[next].reset().setEffectiveWeight(1).fadeIn(fade).play();
@@ -382,7 +393,16 @@ export function createHeroView(character: Character, opts: HeroViewOptions = {})
 
   return {
     object,
-    update({ position, facing, timeMs, moving, fallen, diedAtMs = null, cause = null }) {
+    update({
+      position,
+      facing,
+      timeMs,
+      moving,
+      fallen,
+      diedAtMs = null,
+      cause = null,
+      winning = false,
+    }) {
       const h = look.hero;
       const pose = deathPose(
         diedAtMs === null ? null : timeMs - diedAtMs,
@@ -406,28 +426,38 @@ export function createHeroView(character: Character, opts: HeroViewOptions = {})
       // (`position` and `facing` hold the death spot and facing until `gone`).
       const push = knockback(position, facing, cause, pose.knockback);
       object.position.set(position.x + push.x, 0, position.z + push.z);
+      const face: Dir = winning ? 'south' : facing; // the Win faces the push-in's camera
       if (target === null) {
-        turn = { from: facingYaw(facing), delta: 0, startMs: timeMs }; // first frame: no turn
-      } else if (facing !== target) {
+        turn = { from: facingYaw(face), delta: 0, startMs: timeMs }; // first frame: no turn
+      } else if (face !== target) {
         const from = object.rotation.y; // mid-turn re-targets start from where it is
-        turn = { from, delta: shortest(from, facingYaw(facing)), startMs: timeMs };
+        turn = { from, delta: shortest(from, facingYaw(face)), startMs: timeMs };
       }
-      target = facing;
+      target = face;
       const t = h.turnMs > 0 ? (timeMs - turn.startMs) / h.turnMs : 1;
       object.rotation.y = turn.from + turn.delta * Math.min(Math.max(t, 0), 1);
 
       // Clips: advance to this frame's simulation time, then switch (the fade starts now).
-      const dt = lastMs === null || fallen ? 0 : Math.max(0, timeMs - lastMs) / 1000;
+      const held = winning && reducedMotion(); // the Win's pose holds frame 0
+      const dt = lastMs === null || fallen || held ? 0 : Math.max(0, timeMs - lastMs) / 1000;
       lastMs = timeMs;
-      if (wasFallen && !fallen) {
-        // Respawned: drop the held death pose outright rather than fading out of it.
+      if ((wasFallen && !fallen) || (wasWinning && !winning)) {
+        // Respawned, or the next level: drop the held pose outright rather than fade out of it.
         mixer.stopAllAction();
         idle.reset().setEffectiveWeight(1).play();
         current = 'idle';
       }
       wasFallen = fallen;
+      wasWinning = winning;
       mixer.update(dt);
-      if (!fallen) {
+      if (winning && current !== 'win') {
+        if (held) {
+          mixer.stopAllAction();
+          win.reset().setEffectiveWeight(1).play();
+          current = 'win';
+        } else fadeTo('win', look.shell.winCrossfadeMs);
+        mixer.update(0);
+      } else if (!fallen && !winning) {
         const want: HeroClip = moving ? 'walk' : 'idle';
         if (want !== current) {
           fadeTo(want);
@@ -441,6 +471,8 @@ export function createHeroView(character: Character, opts: HeroViewOptions = {})
         clip: current,
         idleWeight: weight(idle),
         walkWeight: weight(walk),
+        winWeight: weight(win),
+        winTime: win.time,
         walkPhase: phase - Math.floor(phase),
       };
     },
