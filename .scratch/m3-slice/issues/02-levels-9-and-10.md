@@ -14,9 +14,11 @@ Spec: [Milestone 3, levels 5–10, the mummy pack and the run shell](../spec.md)
 
 **Status:** ready-for-agent
 
-- [ ] Configs 9–10 appended, marked provisional
-- [ ] Append identity named; the health invariant passes
-- [ ] Level 9–10 routes proven; the levels spec covers 9 and 10
-- [ ] `pnpm check` and `pnpm test:e2e` pass
+- [x] Configs 9–10 appended, marked provisional
+- [x] Append identity named; the health invariant passes
+- [x] Level 9–10 routes proven; the levels spec covers 9 and 10
+- [x] `pnpm check` and `pnpm test:e2e` pass
 
 ## Comments
+
+- 2026-12-19 (agent): done on `ticket/02-levels-9-and-10`. `LEVEL_CONFIGS[9..10]` are ADR 0006's table, under a comment that marks them provisional and names ticket 16 (and 17, which drops the comment and pins the fixture). `MUMMY_CAPACITY` and `SPIKE_CAPACITY` follow on their own (7 and 29); their tests already read the constants, so none changed. In `generator.test.ts` the baseline parity test's description now ends "with levels 9–10 appended (ADR 0006: append identity)", and a comment says not to weaken it. New: `levels 9 and 10 (ADR 0006)` checks `LEVEL_CONFIGS.slice(9)` against ADR 0006's table, plus the health invariant (every config `0 … LEVEL_COUNT − 1` × run bases 1–50 at `levelSeed(b, i)`: `trace.path` is `candidate` and the level places `config.mummies` mummies). `level-stats.test.ts`: candidate a is `LEVEL_CONFIGS`; b and c are `LEVEL_CONFIGS.slice(0, 9)` plus the shipped 9–10 varied, and a new test checks they stay at indices 9–10. `docs/sim/levels-5-10.md` gets the "candidate a is now the shipped config" line. Routes `LEVEL_9` (seed 3006306691) and `LEVEL_10` (seed 2331026852) were found by a throwaway Dijkstra search (not committed) with turn, hazard and patrol penalties that splits a leg at any coin it can't avoid. Level 9 starts with two coin legs, and its key-2 leg crosses two mummy spawn tiles (9,5 and 26,5). Level 10 has a coin leg between its keys. Their `hazards` lists are long, so walk them under `hazardsOff(true)`. `levels-5-8.spec.ts` (the name is kept) boots levels 9 and 10 pinned, with 6 and 7 slots drawn. **Expectations changed on purpose:** `generator.test.ts` › "generateLevel with a config list" used to append an extra config at index 9, which is now the real level 9. It now appends past `LEVEL_COUNT` and builds index `LEVEL_COUNT`. `level-stats.test.ts`'s targets test was renamed for 9–10 (same assertions). **Results:** `pnpm check` 729 passed / 2 skipped. `pnpm test:e2e` (through the lock): 74 passed / 11 skipped / 1 failed. The failure was `pickups-hud.spec.ts` › "under reduced motion › the pop scale stays 1", the same load flake as ticket 01, and it passed when re-run alone with `--workers=1`. No real-GPU pass: the ticket doesn't call for one, and ticket 18 owns the 7-mummy NFR.

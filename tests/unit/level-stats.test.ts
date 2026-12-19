@@ -3,8 +3,9 @@
  * `LEVELS=1` (`pnpm sim:levels`) runs the full report for levels 4–8 and the candidate
  * levels 9–10, prints it, and writes it to `LEVELS_OUT` when that is set.
  *
- * The candidate configs live here, never in `LEVEL_CONFIGS`: levels 9 and 10 are decided by
- * the M3 map's "What are levels 9 and 10?" (ADR 0006), not by this harness.
+ * Candidate a, the linear continuation of v2's curve, is what shipped: levels 9 and 10 are
+ * `LEVEL_CONFIGS[9..10]` (ADR 0006). Candidates b and c stay here as sweep entries only,
+ * never in `LEVEL_CONFIGS`.
  */
 import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -29,43 +30,26 @@ const config = (i: number): LevelConfig => {
   if (!c) throw new RangeError(`no config at ${i}`);
   return c;
 };
-const L8 = config(8);
 
 /** v2's per-level steps continued: targetCrit 50 + 4.375 i, targetDensity 1.3 + 0.075 i. */
 const targets = (i: number) => ({
   targetCrit: Math.round(50 + 4.375 * i),
   targetDensity: Math.round((1.3 + 0.075 * i) * 100) / 100,
 });
-const linear: readonly [LevelConfig, LevelConfig] = [
-  {
-    ...L8,
-    mummies: 6,
-    trapCount: 27,
-    rooms: 4,
-    loopFactor: 0.09,
-    patrolRange: [5, 6],
-    ...targets(9),
-  },
-  {
-    ...L8,
-    mummies: 7,
-    trapCount: 29,
-    rooms: 5,
-    loopFactor: 0.08,
-    patrolRange: [6, 7],
-    ...targets(10),
-  },
-];
 
-/** The ticket's sweep: (a) linear, (b) mummies held at 5, (c) traps held at 25. */
+/** v2's nine levels, then levels 9–10 varied. Slicing keeps the variants at indices 9–10. */
+const v2 = LEVEL_CONFIGS.slice(0, 9);
+const shipped = LEVEL_CONFIGS.slice(9);
+
+/** The ticket's sweep: (a) linear, as shipped, (b) mummies held at 5, (c) traps held at 25. */
 export const CANDIDATES: Record<'a' | 'b' | 'c', readonly LevelConfig[]> = {
-  a: [...LEVEL_CONFIGS, ...linear],
-  b: [...LEVEL_CONFIGS, ...linear.map((c) => ({ ...c, mummies: 5 }))],
-  c: [...LEVEL_CONFIGS, ...linear.map((c) => ({ ...c, trapCount: 25 }))],
+  a: LEVEL_CONFIGS,
+  b: [...v2, ...shipped.map((c) => ({ ...c, mummies: 5 }))],
+  c: [...v2, ...shipped.map((c) => ({ ...c, trapCount: 25 }))],
 };
 
 describe('levels harness', () => {
-  it('candidate targets continue v2’s curve exactly', () => {
+  it('every config’s targets continue v2’s curve exactly, levels 9–10 included', () => {
     for (let i = 0; i < LEVEL_CONFIGS.length; i++) {
       const { targetCrit, targetDensity } = targets(i);
       expect(targetCrit).toBe(config(i).targetCrit);
@@ -73,6 +57,15 @@ describe('levels harness', () => {
     }
     expect(targets(9)).toEqual({ targetCrit: 89, targetDensity: 1.98 });
     expect(targets(10)).toEqual({ targetCrit: 94, targetDensity: 2.05 });
+  });
+
+  it('candidates b and c vary levels 9–10 only, at indices 9–10', () => {
+    for (const k of ['b', 'c'] as const) {
+      expect(CANDIDATES[k]).toHaveLength(LEVEL_CONFIGS.length);
+      expect(CANDIDATES[k].slice(0, 9)).toEqual(LEVEL_CONFIGS.slice(0, 9));
+    }
+    expect(CANDIDATES.b.slice(9).map((c) => c.mummies)).toEqual([5, 5]);
+    expect(CANDIDATES.c.slice(9).map((c) => c.trapCount)).toEqual([25, 25]);
   });
 
   it('every candidate list leaves levels 0–8 seed-identical (the baseline seeds)', () => {

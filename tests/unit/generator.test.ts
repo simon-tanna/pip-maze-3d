@@ -21,7 +21,9 @@ import wallSpikes from '../fixtures/generator-wall-spikes.json';
 const SEEDS = Array.from({ length: 60 }, (_, n) => n * 7919 + 1);
 
 describe('generateLevel parity with v2', () => {
-  it('keeps every baseline seed’s maze, keys, traps and exit, field for field, wall spikes aside', () => {
+  // ADR 0006's append-identity proof: v2's 72 baseline (index, seed) pairs, generated with
+  // levels 9–10 appended to LEVEL_CONFIGS, still match v2 field for field. Don't weaken it.
+  it('keeps every baseline seed’s maze, keys, traps and exit, field for field, wall spikes aside, with levels 9–10 appended (ADR 0006: append identity)', () => {
     expect(baseline).toHaveLength(72);
     for (const b of baseline) {
       const l = generateLevel(b.i, b.seed);
@@ -74,18 +76,59 @@ describe('generateLevel wall spikes', () => {
   });
 });
 
+describe('levels 9 and 10 (ADR 0006)', () => {
+  const ALL_TRAPS = ['flame', 'blade', 'spike', 'mummy'];
+
+  it('appends ADR 0006’s table after v2’s nine levels', () => {
+    expect(LEVEL_CONFIGS.slice(9)).toEqual([
+      {
+        mummies: 6,
+        trapCount: 27,
+        rooms: 4,
+        loopFactor: 0.09,
+        patrolRange: [5, 6],
+        targetCrit: 89,
+        targetDensity: 1.98,
+        trapTypes: ALL_TRAPS,
+      },
+      {
+        mummies: 7,
+        trapCount: 29,
+        rooms: 5,
+        loopFactor: 0.08,
+        patrolRange: [6, 7],
+        targetCrit: 94,
+        targetDensity: 2.05,
+        trapTypes: ALL_TRAPS,
+      },
+    ]);
+  });
+
+  // ADR 0006's health invariant: a retune that silently under-places mummies, or that
+  // leans on a fallback, fails here (the constructive generator doesn't throw).
+  it('every config keeps a fair candidate and places all its mummies on 50 run seeds', () => {
+    for (let i = 0; i < LEVEL_COUNT; i++) {
+      const config = LEVEL_CONFIGS[i];
+      if (!config) throw new RangeError(`no config at ${i}`);
+      for (let b = 1; b <= 50; b++) {
+        const seed = levelSeed(b, i);
+        const { level, trace } = generateLevelTraced(i, seed);
+        const where = `level ${i} run base ${b} (seed ${seed})`;
+        expect(trace.path, where).toBe('candidate');
+        expect(
+          level.traps.filter((t) => t.type === 'mummy'),
+          where,
+        ).toHaveLength(config.mummies);
+      }
+    }
+  }, 60_000);
+});
+
 describe('generateLevel with a config list', () => {
-  // A level past v2's last, extrapolated from its curve (the levels harness sweeps these).
-  const level8 = LEVEL_CONFIGS[8];
-  if (!level8) throw new RangeError('v2 has nine levels');
-  const extra = {
-    ...level8,
-    mummies: 6,
-    trapCount: 27,
-    loopFactor: 0.09,
-    targetCrit: 89,
-    targetDensity: 1.98,
-  };
+  // A level past the last shipped one (the levels harness sweeps lists like this).
+  const last = LEVEL_CONFIGS[LEVEL_COUNT - 1];
+  if (!last) throw new RangeError('no configs');
+  const extra = { ...last, mummies: last.mummies + 1, trapCount: last.trapCount + 2 };
   const extended = [...LEVEL_CONFIGS, extra];
 
   it('leaves every baseline (index, seed) identical when configs are appended', () => {
@@ -96,7 +139,7 @@ describe('generateLevel with a config list', () => {
 
   it('builds an appended index as a fair, dual-key level', () => {
     for (const seed of SEEDS.slice(0, 5)) {
-      const level = generateLevel(9, seed, extended);
+      const level = generateLevel(LEVEL_COUNT, seed, extended);
       expect(isFair(level).fair).toBe(true);
       expect(level.key2).not.toBeNull();
     }
