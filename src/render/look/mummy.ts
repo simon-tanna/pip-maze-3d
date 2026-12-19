@@ -1,3 +1,5 @@
+import { BODY_CAPSULE } from '@core/blade';
+import { TILE_SIZE } from '@core/grid';
 import { section } from './registry';
 
 /**
@@ -44,7 +46,8 @@ export const mummy = section(
     /** … and the search fade back to patrol, ms. */
     searchFadeMs: 1200,
     /**
-     * M3 (the several-mummies prototype's eyes B): when n live mummies glow above
+     * M3 ticket 05, the eye crowd (the several-mummies map ticket's eyes variant B,
+     * `.scratch/m3-map/issues/03-several-mummies-read.md`): when n live mummies glow above
      * `bloomLine`, each is drawn at `bloomLine + (glow − bloomLine) / n^normPower`.
      */
     bloomLine: 2,
@@ -173,8 +176,10 @@ export const mummy = section(
     blobFalloff: [0.5, 4, 0.1],
     sidestepReach: [1, 4, 0.05],
     sidestepTouch: [0, 2, 0.05],
-    sidestepMax: [0, 1, 0.01],
-    sidestepChaseMax: [0, 0.4, 0.01],
+    // The mummies-meet decision's limits, so the panel can't break them: a yielder never
+    // past half a tile less the body radius (into a wall), a chaser under the body radius.
+    sidestepMax: [0, TILE_SIZE / 2 - BODY_CAPSULE.radius, 0.01],
+    sidestepChaseMax: [0, BODY_CAPSULE.radius - 0.01, 0.01],
     sidestepYaw: [0, 0.6, 0.01],
   },
 );

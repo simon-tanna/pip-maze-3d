@@ -152,6 +152,17 @@ describe('look', () => {
     }
   });
 
+  it("caps the sidestep's panel ranges at the mummies-meet decision's limits", () => {
+    const ranges = lookSections().find((x) => x.name === 'mummy')?.ranges as Record<
+      string,
+      readonly number[]
+    >;
+    // The decision: a yielder steps at most 0.6 m (half a 2 m tile less the 0.4 m body
+    // radius, so never into a wall), and a chaser stays under the 0.4 m body radius.
+    expect(ranges.sidestepMax?.[1]).toBeLessThanOrEqual(0.6);
+    expect(ranges.sidestepChaseMax?.[1]).toBeLessThan(0.4);
+  });
+
   it('registers every section with the panel registry', () => {
     const names = lookSections().map((s) => s.name);
     for (const name of Object.keys(look)) expect(names).toContain(name);
