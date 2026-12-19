@@ -4,6 +4,7 @@
  */
 import { validateName } from '@game/player-db';
 import type { PlayerDb } from '@game/player-db';
+import { isConfirmKey } from './shell-frame';
 
 export type PlayerMenuView =
   | { mode: 'list'; rows: string[]; focus: number }
@@ -37,8 +38,6 @@ export interface PlayerMenu {
   entryKey(code: string, value: string, now: number): void;
 }
 
-const CONFIRM = new Set(['Enter', 'NumpadEnter', 'Space']);
-
 export function createPlayerMenu(opts: PlayerMenuOptions): PlayerMenu {
   let mode: 'list' | 'entry' = 'list';
   let focus = 0;
@@ -67,7 +66,7 @@ export function createPlayerMenu(opts: PlayerMenuOptions): PlayerMenu {
       const n = opts.db.all().length + 1;
       if (code === 'ArrowUp' || code === 'KeyW') focus = (focus - 1 + n) % n;
       else if (code === 'ArrowDown' || code === 'KeyS') focus = (focus + 1) % n;
-      else if (CONFIRM.has(code)) {
+      else if (isConfirmKey(code) || code === 'Space') {
         const profile = opts.db.all()[focus];
         if (!profile) mode = 'entry';
         else opts.confirm(() => opts.activate(profile.name));
@@ -79,7 +78,7 @@ export function createPlayerMenu(opts: PlayerMenuOptions): PlayerMenu {
         mode = 'list';
         focus = 0;
         error = null;
-      } else if (code === 'Enter' || code === 'NumpadEnter') {
+      } else if (isConfirmKey(code)) {
         const check = validateName(
           value,
           opts.db.all().map((p) => p.name),

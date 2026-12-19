@@ -15,6 +15,19 @@ export interface PulseTiming {
   pulseMin: number;
 }
 
+/** A `<div>` of class `className` holding `text`: a line of a screen's copy. */
+export function line(className: string, text = ''): HTMLDivElement {
+  const el = document.createElement('div');
+  el.className = className;
+  el.textContent = text;
+  return el;
+}
+
+/** Enter or NumpadEnter: the screens' confirm (the list and the Title also take Space). */
+export function isConfirmKey(code: string | undefined): boolean {
+  return code === 'Enter' || code === 'NumpadEnter';
+}
+
 /** A hidden screen section with its scrim: `left` (Player, Title) or `lower` (Win). */
 export function shellSection(screen: ShellScreenName, scrim: 'left' | 'lower'): HTMLElement {
   const section = document.createElement('section');
@@ -26,24 +39,17 @@ export function shellSection(screen: ShellScreenName, scrim: 'left' | 'lower'): 
 
 /** "DOOM MAZE" over "PIP'S TEMPLE ADVENTURE". */
 export function shellLogo(): HTMLElement {
-  const logo = document.createElement('div');
-  logo.className = 'shell-logo';
-  const main = document.createElement('div');
-  main.className = 'shell-logo-main';
-  main.textContent = 'DOOM MAZE';
-  const sub = document.createElement('div');
-  sub.className = 'shell-logo-sub';
-  sub.textContent = "PIP'S TEMPLE ADVENTURE";
-  logo.append(main, sub);
+  const logo = line('shell-logo');
+  logo.append(
+    line('shell-logo-main', 'DOOM MAZE'),
+    line('shell-logo-sub', "PIP'S TEMPLE ADVENTURE"),
+  );
   return logo;
 }
 
 /** A pulsing prompt line. */
 export function shellPrompt(text: string): HTMLElement {
-  const prompt = document.createElement('div');
-  prompt.className = 'shell-prompt';
-  prompt.textContent = text;
-  return prompt;
+  return line('shell-prompt', text);
 }
 
 /** Apply the pulse's live values (and reduced motion, which stops it) to a section. */

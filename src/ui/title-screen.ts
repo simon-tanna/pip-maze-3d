@@ -10,7 +10,14 @@
  * frame with the render's sim time, so `pause()`/`advance()` step the fade. DOM only.
  */
 import type { ShellKey } from '@game/keyboard';
-import { applyPulse, shellLogo, shellPrompt, shellSection } from './shell-frame';
+import {
+  applyPulse,
+  isConfirmKey,
+  line,
+  shellLogo,
+  shellPrompt,
+  shellSection,
+} from './shell-frame';
 import type { PulseTiming } from './shell-frame';
 
 /** The Title's tunables (`look.shell`), read live. */
@@ -53,19 +60,10 @@ export function textFadeOpacity(elapsedMs: number, fadeMs: number): number {
 /** v2's bio, a line each. */
 const BIO = ['Adventurer.', 'Driven by the potential', 'to get rich.'];
 
-function line(className: string, text: string): HTMLElement {
-  const el = document.createElement('div');
-  el.className = className;
-  el.textContent = text;
-  return el;
-}
-
 export function createTitleScreen(root: HTMLElement, opts: TitleScreenOptions): TitleScreen {
   const section = shellSection('title', 'left');
-  const info = document.createElement('div');
-  info.className = 'shell-info';
-  const bio = document.createElement('div');
-  bio.className = 'shell-bio';
+  const info = line('shell-info');
+  const bio = line('shell-bio');
   bio.append(...BIO.map((text) => line('shell-bio-line', text)));
   const player = line('shell-player', '');
   player.dataset['title'] = 'player';
@@ -110,8 +108,7 @@ export function createTitleScreen(root: HTMLElement, opts: TitleScreenOptions): 
       else section.style.opacity = String(opacity);
     },
     key(event) {
-      const code = event.code;
-      if (code === 'Enter' || code === 'NumpadEnter' || code === 'Space') opts.descend();
+      if (isConfirmKey(event.code) || event.code === 'Space') opts.descend();
     },
     get visible() {
       return !section.hidden && section.dataset['leaving'] === undefined;

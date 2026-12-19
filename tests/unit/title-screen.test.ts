@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isConfirmKey } from '@ui/shell-frame';
 import { textFadeOpacity } from '@ui/title-screen';
 
 describe('the Title text fade', () => {
@@ -15,5 +16,13 @@ describe('the Title text fade', () => {
 
   it('is gone at once with no fade length', () => {
     expect(textFadeOpacity(0, 0)).toBe(0);
+  });
+});
+
+describe('isConfirmKey (the shell frame)', () => {
+  it('is Enter and NumpadEnter only', () => {
+    expect(
+      ['Enter', 'NumpadEnter', 'Space', 'Escape', 'KeyE', undefined].map(isConfirmKey),
+    ).toEqual([true, true, false, false, false, false]);
   });
 });
