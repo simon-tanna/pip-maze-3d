@@ -121,7 +121,14 @@ test('boot → Player → Title → crane → play; the Final Win returns to the
   // Enter after the Title lock: the crane, then play.
   await game.advance(200);
   expect(await key(game, 'Enter')).toMatchObject({ machine: 'descending' });
-  await game.advance(0);
+  // The Title's text fades on sim time: step past `textFadeMs` (still inside the crane).
+  await game.advance(
+    await page.evaluate(
+      () =>
+        (window as unknown as { __game: { look: { shell: { textFadeMs: number } } } }).__game.look
+          .shell.textFadeMs,
+    ),
+  );
   await expect(title).toBeHidden();
   await arrowsInert(game);
   const playing = await tickUntil(game, 'playing');
