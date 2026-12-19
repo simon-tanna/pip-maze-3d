@@ -190,8 +190,9 @@ async function boot(shell: Shell): Promise<void> {
   for (const warning of run.warnings) console.warn(`[run] ${warning}`);
   logRun(run);
   // Every model loads here (all `MUMMY_CAPACITY` mummy clones included), and the first
-  // `building`'s precompile compiles every program, before the first screen shows. The shell is not a loading screen and must never become one: no lazy
-  // or background loading behind it, and no loading indicator on it.
+  // `building`'s precompile compiles every program, before the first screen shows. The
+  // shell is not a loading screen and must never become one: no lazy or background
+  // loading behind it, and no loading indicator on it.
   const [kit, bladeKit, flameKit, spikeKit, pip, gold, props, vinesKit, mummyBodies] =
     await Promise.all([
       loadGltf(CHAMBER_KIT),

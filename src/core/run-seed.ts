@@ -2,8 +2,9 @@
  * Which level a run starts on, and with what seed (spec: Scope and run → Seeds).
  *
  * Dev builds only (`main.ts` passes production an empty query, so a production run always
- * starts at level 0 on a fresh base seed): `?seed=S&level=i` pins a run: level i is generated with S as its own seed, so any v2
- * (index, seed) pair reproduces as-is, and S is the run's base seed for later levels.
+ * starts at level 0 on a fresh base seed): `?seed=S&level=i` pins a run: level i is
+ * generated with S as its own seed, so any v2 (index, seed) pair reproduces as-is, and S is
+ * the run's base seed for later levels.
  * Without params, the caller draws a base seed (`crypto.getRandomValues` in the browser).
  * Invalid input warns and falls back to an unpinned level 0. Never `Math.random`.
  */
