@@ -2,9 +2,10 @@
  * M3 ticket 01: the run is open to levels 0–8, so levels 5–8 bring two to five mummies at
  * once (spec: Scope and run; Acceptance → Scripted e2e, 01).
  *
- * - Each of levels 5–8 boots pinned on its own route's seed (`levelSeed(42, i)`; no chaining
- *   across chests): the right level, Pip on its start, every mummy the config places in
- *   the sim and drawn, and the rig at its post-boot baseline.
+ * - Each of levels 5–10 boots pinned on its own route's seed (`levelSeed(42, i)`; no
+ *   chaining across chests): the right level, Pip on its start, every mummy the config
+ *   places in the sim and drawn (seven slots at level 10), and the rig at its post-boot
+ *   baseline. Levels 9 and 10 are ADR 0006's (M3 ticket 02).
  * - Level 8 is walked to its chest under `hazardsOff(true)` (hazards and mummies can't
  *   kill), with all five mummy slots drawn on the way, no rig-guard violation and the
  *   programs at the post-boot baseline at the end.
@@ -18,6 +19,8 @@ import {
   LEVEL_6,
   LEVEL_7,
   LEVEL_8,
+  LEVEL_9,
+  LEVEL_10,
   routeMoves,
   test,
 } from './fixtures/game';
@@ -63,7 +66,7 @@ const expectRigAtBaseline = async (page: Page) => {
   expect(r).toEqual({ programs: r.baseline, baseline: r.baseline, violations: 0 });
 };
 
-for (const route of [LEVEL_5, LEVEL_6, LEVEL_7, LEVEL_8]) {
+for (const route of [LEVEL_5, LEVEL_6, LEVEL_7, LEVEL_8, LEVEL_9, LEVEL_10]) {
   const mummies = LEVEL_CONFIGS[route.level]?.mummies ?? NaN;
 
   test(`level ${route.level} boots pinned with its ${mummies} mummies drawn`, async ({ game }) => {

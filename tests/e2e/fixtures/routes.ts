@@ -1,5 +1,5 @@
 /**
- * The shared e2e fixture's data: one pinned base seed and, for each level 0–8, a
+ * The shared e2e fixture's data: one pinned base seed and, for each level 0–10, a
  * route start → key (→ key2) → chest as press sequences, with a coin leg wherever a coin
  * lies on the way (levels 0 and 1 start with one). Every e2e spec walks these.
  * Level i's seed is `levelSeed(42, i)`, so each route serves both a pinned
@@ -700,6 +700,194 @@ export const LEVEL_8: Route = {
   ],
 };
 
+export const LEVEL_9: Route = {
+  level: 9,
+  seed: 3006306691,
+  query: `?seed=3006306691&level=9`,
+  start: { col: 1, row: 1 },
+  wallFromStart: 'north',
+  legs: [
+    {
+      to: 'coin',
+      tile: { col: 3, row: 7 },
+      moves: [
+        ['south', 2],
+        ['east', 2],
+        ['south', 4],
+      ],
+      hazards: ['spike@2,3', 'flame@3,6'],
+    },
+    {
+      to: 'coin',
+      tile: { col: 7, row: 8 },
+      moves: [
+        ['east', 4],
+        ['south', 1],
+      ],
+      hazards: ['flame@6,7'],
+    },
+    {
+      to: 'key',
+      tile: { col: 7, row: 11 },
+      moves: [
+        ['south', 1],
+        ['west', 6],
+        ['south', 4],
+        ['east', 4],
+        ['north', 2],
+        ['east', 2],
+      ],
+      hazards: ['flame@7,9', 'spike@4,9', 'spike@1,9', 'blade@2,13', 'wallSpike@5,12'],
+    },
+    {
+      to: 'key2',
+      tile: { col: 22, row: 5 },
+      moves: [
+        ['east', 4],
+        ['north', 2],
+        ['west', 2],
+        ['north', 5],
+        ['east', 2],
+        ['south', 1],
+        ['east', 2],
+        ['north', 2],
+        ['east', 4],
+        ['north', 2],
+        ['east', 8],
+        ['south', 4],
+        ['east', 2],
+        ['north', 2],
+        ['east', 2],
+        ['north', 2],
+        ['east', 4],
+        ['south', 6],
+        ['west', 6],
+        ['south', 2],
+        ['west', 4],
+        ['north', 4],
+        ['west', 1],
+      ],
+      hazards: [
+        'flame@8,11',
+        'wallSpike@9,8',
+        'mummy@9,5',
+        'wallSpike@19,1',
+        'spike@23,1',
+        'mummy@26,5',
+        'spike@29,3',
+        'flame@33,3',
+        'flame@27,8',
+        'spike@23,9',
+        'spike@23,5',
+      ],
+    },
+    {
+      to: 'chest',
+      tile: { col: 37, row: 4 },
+      moves: [
+        ['east', 1],
+        ['south', 4],
+        ['east', 4],
+        ['north', 2],
+        ['east', 6],
+        ['north', 2],
+        ['east', 4],
+        ['north', 1],
+      ],
+      hazards: ['spike@23,5', 'spike@23,9', 'flame@27,8', 'flame@35,5'],
+    },
+  ],
+};
+
+export const LEVEL_10: Route = {
+  level: 10,
+  seed: 2331026852,
+  query: `?seed=2331026852&level=10`,
+  start: { col: 1, row: 1 },
+  wallFromStart: 'north',
+  legs: [
+    {
+      to: 'key',
+      tile: { col: 7, row: 13 },
+      moves: [
+        ['south', 2],
+        ['east', 8],
+        ['south', 2],
+        ['west', 8],
+        ['south', 8],
+        ['east', 2],
+        ['north', 2],
+        ['east', 2],
+        ['south', 2],
+        ['east', 2],
+      ],
+      hazards: [
+        'spike@3,3',
+        'wallSpike@6,3',
+        'flame@9,3',
+        'blade@6,5',
+        'wallSpike@3,5',
+        'wallSpike@1,6',
+        'flame@1,10',
+        'flame@1,13',
+        'flame@3,12',
+        'spike@5,11',
+      ],
+    },
+    {
+      to: 'coin',
+      tile: { col: 13, row: 9 },
+      moves: [
+        ['north', 3],
+        ['east', 4],
+        ['north', 1],
+        ['east', 2],
+      ],
+      hazards: ['blade@12,9'],
+    },
+    {
+      to: 'key2',
+      tile: { col: 21, row: 11 },
+      moves: [
+        ['south', 4],
+        ['east', 2],
+        ['north', 2],
+        ['east', 2],
+        ['south', 2],
+        ['east', 2],
+        ['north', 2],
+        ['east', 2],
+      ],
+      hazards: ['flame@13,13', 'spike@17,11', 'spike@19,11'],
+    },
+    {
+      to: 'chest',
+      tile: { col: 37, row: 11 },
+      moves: [
+        ['south', 2],
+        ['east', 2],
+        ['north', 2],
+        ['east', 2],
+        ['south', 2],
+        ['east', 8],
+        ['north', 2],
+        ['east', 2],
+        ['south', 2],
+        ['east', 2],
+        ['north', 2],
+      ],
+      hazards: [
+        'flame@23,13',
+        'flame@25,11',
+        'wallSpike@26,13',
+        'spike@33,11',
+        'spike@35,13',
+        'flame@37,12',
+      ],
+    },
+  ],
+};
+
 export const ROUTES = [
   LEVEL_0,
   LEVEL_1,
@@ -710,6 +898,8 @@ export const ROUTES = [
   LEVEL_6,
   LEVEL_7,
   LEVEL_8,
+  LEVEL_9,
+  LEVEL_10,
 ] as const;
 
 /** The leg that ends on the chest (always the last). */
