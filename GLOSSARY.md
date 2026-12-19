@@ -6,6 +6,11 @@ _Avoid_: stage, round
 **Run**: one playthrough from the Title through the last level's Win, back to the Title. There is no quitting mid-run. A run keeps its level seeds, so a level replays the same until a new run begins.
 _Avoid_: game, session, playthrough (fine in casual speech)
 
+**Win**: the beat after the hero opens a level's chest, before the next level. It waits for any key.
+
+**Final Win**: the last level's Win, which ends the run and returns to the Title. It shows the run's gold.
+_Avoid_: victory screen, end card
+
 **Map**: a level's tile grid. Every tile is floor, wall, start or chest.
 _Avoid_: layout, board
 
