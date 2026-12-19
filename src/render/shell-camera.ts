@@ -65,15 +65,17 @@ function lerp3(a: Point3, b: Point3, k: number): Point3 {
   return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k };
 }
 
+/** `look.shell`'s values. */
+type ShellLook = typeof look.shell;
+
 /** The title shot's and the crane's values (`look.shell`). */
-export interface TitleLook {
-  titleUp: number;
-  titleBack: number;
-  titleSide: number;
-  titleDrift: number;
-  titleDriftS: number;
-  craneMs: number;
-}
+export type TitleLook = Pick<
+  ShellLook,
+  'titleUp' | 'titleBack' | 'titleSide' | 'titleDrift' | 'titleDriftS' | 'craneMs'
+>;
+
+/** The push-in's values (`look.shell`). */
+export type PushLook = Pick<ShellLook, 'pushBack' | 'pushUp' | 'pushLookY' | 'pushMs'>;
 
 /**
  * The title shot: high, south and west of Pip so Pip sits right of the text column,
@@ -92,19 +94,21 @@ export function titlePose(shot: ShellShot, s: TitleLook): CameraPose {
 }
 
 /**
- * The crane (`descending`): from the title shot as `descending` began (Pip stands still in
- * the shell, so that pose is fixed from the state's start) to the rig's pose, position and
- * target both (its camera position; its focus on the floor), ease-out cubic over `craneMs`.
- * It cuts under reduced motion.
+ * The crane (`descending`): from `from` (the camera's pose as `descending` began, captured
+ * once by the move) to the rig's pose, position and target both (its camera position; its
+ * focus on the floor), ease-out cubic over `craneMs`. It cuts under reduced motion.
  */
-export function cranePose(shot: ShellShot, s: TitleLook): CameraPose {
+export function cranePose(
+  from: CameraPose,
+  shot: ShellShot,
+  s: Pick<TitleLook, 'craneMs'>,
+): CameraPose {
   const to: CameraPose = {
     position: { ...shot.rig.position },
     target: { x: shot.rig.focus.x, y: 0, z: shot.rig.focus.z },
   };
   if (shot.reduced || s.craneMs <= 0) return to;
   const u = easeOut((shot.t - shot.sinceMs) / s.craneMs);
-  const from = titlePose({ ...shot, t: shot.sinceMs }, s);
   return {
     position: lerp3(from.position, to.position, u),
     target: lerp3(from.target, to.target, u),
@@ -123,8 +127,8 @@ export function pushPose(
   hero: WorldXZ,
   elapsedMs: number,
   reduced: boolean,
+  s: PushLook,
 ): CameraPose {
-  const s = look.shell;
   const k = reduced || s.pushMs <= 0 ? 1 : easeOut(elapsedMs / s.pushMs);
   const position = { x: hero.x, y: s.pushUp, z: hero.z + s.pushBack };
   const target = { x: hero.x, y: s.pushLookY, z: hero.z };
@@ -148,22 +152,53 @@ function pushIn(): ShellMove {
         target: { x: focus.x, y: 0, z: focus.z },
       };
     }
-    return pushPose(from, shot.hero, shot.t - (since ?? shot.sinceMs), shot.reduced);
+    return pushPose(from, shot.hero, shot.t - (since ?? shot.sinceMs), shot.reduced, look.shell);
+  };
+}
+
+/**
+ * The crane as the move for `descending` (spec: Camera → Crane). On its first frame (a new
+ * `descending`) it captures the camera's pose once: `current()`, the pose the shell camera
+ * last wrote (the title shot), or, with none, the title shot as `descending` began. So
+ * `look.shell` edits mid-crane never move its start.
+ */
+function crane(current: () => CameraPose | null): ShellMove {
+  let since: number | null = null;
+  let from: CameraPose | null = null;
+  return (shot) => {
+    if (!from || shot.sinceMs !== since) {
+      since = shot.sinceMs;
+      from = current() ?? titlePose({ ...shot, t: shot.sinceMs }, look.shell);
+    }
+    return cranePose(from, shot, look.shell);
   };
 }
 
 /** The title shot as a move (ticket 11): live `look.shell`, so panel edits show at once. */
 const titleMove: ShellMove = (shot) => titlePose(shot, look.shell);
 
-/** One camera's moves. A move may keep state (the push-in's capture), so each camera has its own. */
+/**
+ * One camera's moves. A move may keep state (the push-in's and the crane's captures), so
+ * each camera has its own. They share the last pose any of them returned: the crane starts
+ * from it.
+ */
 export function shellMoves(): ShellMoves {
-  const push = pushIn();
+  let last: CameraPose | null = null;
+  const remember =
+    (move: ShellMove): ShellMove =>
+    (shot) => {
+      const pose = move(shot);
+      if (pose) last = pose;
+      return pose;
+    };
+  const push = remember(pushIn());
+  const title = remember(titleMove);
   return {
     // Ticket 11: the title shot and the crane.
-    player: titleMove,
-    title: titleMove,
-    entering: (shot) => (shot.entersTo && inShell(shot.entersTo) ? titleMove(shot) : null),
-    descending: (shot) => cranePose(shot, look.shell),
+    player: title,
+    title,
+    entering: (shot) => (shot.entersTo && inShell(shot.entersTo) ? title(shot) : null),
+    descending: remember(crane(() => last)),
     // Ticket 12: the push-in.
     win: push,
     closing: push,

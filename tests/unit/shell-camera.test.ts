@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest';
 import type { MachineState } from '@game/state';
 import { createCameraRig } from '@render/camera-rig';
 import { look } from '@render/look';
-import { cranePose, createShellCamera, shellPose, titlePose } from '@render/shell-camera';
+import {
+  cranePose,
+  createShellCamera,
+  shellMoves,
+  shellPose,
+  titlePose,
+} from '@render/shell-camera';
 import type { CameraPose, ShellShot } from '@render/shell-camera';
 
 /** The states no shell move ever overrides: the rig's pose stands. */
@@ -97,34 +103,73 @@ describe('shell camera', () => {
   });
 
   describe('the crane', () => {
-    it('starts on the title shot as descending began', () => {
-      expectPose(cranePose(at('descending', 0), S), [-2, 16, 15], [-2, 0, 4]);
-      // Begun at 6 s: from the drifted shot of that moment.
-      const late = at('descending', 6000, { sinceMs: 6000 });
-      expectPose(cranePose(late, S), [1, 16, 15], [-0.5, 0, 4]);
+    /** The title shot at t = 0: where the camera stands as `descending` begins. */
+    const FROM = titlePose(at('title', 0), S);
+
+    it('starts on the pose it was given', () => {
+      expectPose(cranePose(FROM, at('descending', 0), S), [-2, 16, 15], [-2, 0, 4]);
     });
 
     it('is 7/8 of the way at half its length (ease-out cubic), position and target both', () => {
       // 1 − 0.5³ = 0.875 from (−2, 16, 15) → (3, 9, 12), and (−2, 0, 4) → (3, 0, 5).
-      expectPose(cranePose(at('descending', 450), S), [2.375, 9.875, 12.375], [2.375, 0, 4.875]);
+      expectPose(
+        cranePose(FROM, at('descending', 450), S),
+        [2.375, 9.875, 12.375],
+        [2.375, 0, 4.875],
+      );
     });
 
     it('ends on the rig’s pose: its camera position, its focus as the target', () => {
-      expectPose(cranePose(at('descending', 900), S), [3, 9, 12], [3, 0, 5]);
+      expectPose(cranePose(FROM, at('descending', 900), S), [3, 9, 12], [3, 0, 5]);
       const moved = at('descending', 900, {
         rig: { position: { x: 4, y: 9, z: 13.5 }, focus: { x: 4.2, z: 6.1 } },
       });
-      expectPose(cranePose(moved, S), [4, 9, 13.5], [4.2, 0, 6.1]);
-      expectPose(cranePose(at('descending', 2000), S), [3, 9, 12], [3, 0, 5]);
+      expectPose(cranePose(FROM, moved, S), [4, 9, 13.5], [4.2, 0, 6.1]);
+      expectPose(cranePose(FROM, at('descending', 2000), S), [3, 9, 12], [3, 0, 5]);
     });
 
     it('cuts to the rig’s pose under reduced motion', () => {
-      expectPose(cranePose(at('descending', 0, { reduced: true }), S), [3, 9, 12], [3, 0, 5]);
+      expectPose(cranePose(FROM, at('descending', 0, { reduced: true }), S), [3, 9, 12], [3, 0, 5]);
     });
 
-    it('is the move in descending', () => {
-      const s = at('descending', 450);
-      expect(shellPose(s)).toEqual(cranePose(s, look.shell));
+    it('as the move in descending, captures the camera’s pose on its first frame', () => {
+      const moves = shellMoves();
+      // The last title frame, then descending from 6 s: from the pose the camera stood at.
+      const title = shellPose(at('title', 5990), moves);
+      const first = shellPose(at('descending', 6000, { sinceMs: 6000 }), moves);
+      expect(first).toEqual(title);
+      const half = at('descending', 6000 + look.shell.craneMs / 2, { sinceMs: 6000 });
+      expect(shellPose(half, moves)).toEqual(cranePose(title as CameraPose, half, look.shell));
+    });
+
+    it('with no pose before it, starts on the title shot as descending began', () => {
+      const late = at('descending', 6000, { sinceMs: 6000 });
+      expectPose(shellPose(late, shellMoves()), [1, 16, 15], [-0.5, 0, 4]);
+    });
+
+    it('keeps its start when look.shell changes mid-crane (spec: captured once)', () => {
+      const s = look.shell;
+      const saved = { titleUp: s.titleUp, titleBack: s.titleBack, titleSide: s.titleSide };
+      try {
+        const moves = shellMoves();
+        shellPose(at('title', 0), moves);
+        shellPose(at('descending', 0), moves);
+        const half = at('descending', s.craneMs / 2);
+        const before = shellPose(half, moves);
+        Object.assign(s, { titleUp: 30, titleBack: 2, titleSide: -9 });
+        expect(shellPose(half, moves)).toEqual(before);
+      } finally {
+        Object.assign(s, saved);
+      }
+    });
+
+    it('captures afresh at the next descending', () => {
+      const moves = shellMoves();
+      shellPose(at('title', 0), moves);
+      shellPose(at('descending', 0), moves);
+      shellPose(at('descending', 900), moves);
+      const next = shellPose(at('title', 6000), moves);
+      expect(shellPose(at('descending', 6000, { sinceMs: 6000 }), moves)).toEqual(next);
     });
   });
 
