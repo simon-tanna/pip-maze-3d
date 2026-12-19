@@ -5,6 +5,7 @@ import type { WebGLRenderer, BufferGeometry, Group } from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { instantiateCharacter } from '@assets/models';
 import { BODY_CAPSULE } from '@core/blade';
+import { LEVEL_CONFIGS } from '@core/generator';
 import type { Dir } from '@core/grid-input';
 import { tileToWorld } from '@core/grid';
 import type { GridPos, WorldXZ } from '@core/grid';
@@ -68,9 +69,10 @@ const stepping = (state: MummyState, from: GridPos, to: GridPos, progress: numbe
 
 const slot = (root: Object3D) => root.getObjectByName('mummy_0') as Group;
 const body = (root: Object3D) => slot(root).getObjectByName('mummy_body') as Object3D;
+/** Slot 0's eye material (every slot has its own). */
 const eyeMaterial = (root: Object3D) => {
   let eye: MeshStandardMaterial | null = null;
-  root.traverse((o) => {
+  slot(root).traverse((o) => {
     const m = (o as Mesh).material as MeshStandardMaterial | undefined;
     if ((o as Mesh).isMesh && m?.name === 'CURSE') eye = m;
   });
@@ -340,9 +342,16 @@ describe('mummy crumble', () => {
 });
 
 describe('mummies view: the model in the level', () => {
-  it('holds the most mummies a slice level places (1, on level 4), one character each', () => {
-    expect(MUMMY_CAPACITY).toBe(1);
-    expect(() => createMummiesView([])).toThrow();
+  it('holds the most mummies any level places, one character and one slot each', () => {
+    const counts = LEVEL_CONFIGS.map((c) => c.mummies);
+    expect(counts.every((n) => n <= MUMMY_CAPACITY)).toBe(true);
+    expect(counts).toContain(MUMMY_CAPACITY);
+    const slots = view().group.getObjectByName('mummies')?.children ?? [];
+    expect(slots.map((s) => s.name)).toEqual(
+      Array.from({ length: MUMMY_CAPACITY }, (_, i) => `mummy_${i}`),
+    );
+    const short = Array.from({ length: MUMMY_CAPACITY - 1 }, () => instantiateCharacter(gltf));
+    expect(() => createMummiesView(short)).toThrow();
   });
 
   it('stands the 2.1 m model on the floor at the mummy’s position, inside the body capsule', () => {

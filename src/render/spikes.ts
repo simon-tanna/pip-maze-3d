@@ -21,8 +21,8 @@
  *   same way as the floor frame. The slot is sized round the cones (`wallFrameRect`), so
  *   the panel tunes both live. The rumble runs along the face, never off it. Dust falls
  *   from the slots (`wallDust`).
- * - One `InstancedMesh` per node, each capacity fixed by the max `trapCount` over levels
- *   0–4 (the cones: times the panel's largest grid or count per side), so no level or
+ * - One `InstancedMesh` per node, each capacity fixed by the max `trapCount` over every
+ *   level config (the cones: times the panel's largest grid or count per side), so no level or
  *   panel edit ever grows a buffer. A one-time warm prototype (`warm.ts`) holds every
  *   program from view creation, so the boot precompile sees them whatever level 0 holds.
  *   The kit's geometry and materials are shared and never disposed.
@@ -49,7 +49,6 @@ import { tileToWorld } from '@core/grid';
 import type { WorldXZ } from '@core/grid';
 import type { SpikeState } from '@core/hazards';
 import { HAZARD_TIMING } from '@core/hazards';
-import { SLICE_LEVELS } from '@core/run-seed';
 import { look } from './look';
 import { color } from './palette';
 import {
@@ -63,10 +62,8 @@ import { spikeVisual } from './spike-visual';
 import { createTruthSlab } from './truth-slab';
 import { warmOnce } from './warm';
 
-/** The most spikes of one kind a level can hold: the max `trapCount` over the slice's levels. */
-export const SPIKE_CAPACITY = Math.max(
-  ...LEVEL_CONFIGS.slice(0, SLICE_LEVELS).map((c) => c.trapCount),
-);
+/** The most spikes of one kind a level can hold: the max `trapCount` over every config. */
+export const SPIKE_CAPACITY = Math.max(...LEVEL_CONFIGS.map((c) => c.trapCount));
 
 /** The panel's largest floor grid (`look/spike.ts` range for `floorGrid`). */
 const FLOOR_GRID_MAX = 6;

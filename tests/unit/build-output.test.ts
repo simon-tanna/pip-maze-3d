@@ -11,7 +11,7 @@ const outDir = mkdtempSync(join(tmpdir(), 'doom-maze-build-'));
 afterAll(() => rmSync(outDir, { recursive: true, force: true }));
 
 describe('production build', () => {
-  it('ships neither the dev panel, the frame-time readout, the blade-zone overlay, __game.sim nor ?last', async () => {
+  it('ships neither the dev panel, the frame-time readout, the blade-zone overlay, __game.sim nor any URL parameter', async () => {
     // Vitest sets NODE_ENV=test, which makes Vite's import.meta.env.DEV true; build as `pnpm build` does.
     const nodeEnv = process.env['NODE_ENV'];
     process.env['NODE_ENV'] = 'production';
@@ -38,6 +38,8 @@ describe('production build', () => {
       'hazardsOff',
       'bladeZone',
       'lastLevel override',
+      // Every URL parameter (`?seed`, `?level`, `?last`) is dev-only: production never reads the query.
+      'location.search',
     ]) {
       expect(js).not.toContain(devOnly);
     }

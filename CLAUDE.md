@@ -95,6 +95,7 @@ Stylised PBR, not pixel art: see `docs/adr/0001-stylised-pbr-art-direction.md`, 
 ## Dev tooling
 
 - In dev builds, `window.__game` exposes the scene, renderer, composer, look, `guard`, `stats`, `machine`, every view (`hero`, `mummies`, `flames`, …; full list in `main.ts`) and **`sim`** (`src/game/dev-sim.ts`), which e2e drives the game with: `snapshot()`, `press`/`release(dir)` (real key events), `pause()`/`advance(ms)`/`resume()`, `settle()`, `hazardsOff(bool)`, `mummiesOff(bool)`. The e2e walk routes are checked against the real generator by `tests/unit/e2e-routes.test.ts`, so a generator or step-timing change fails there first.
+- URL parameters are dev-only (`main.ts` reads `location.search` only under `import.meta.env.DEV`; `build-output.test.ts` checks the bundle never does): `?seed=S&level=i` pins a run (level i on seed S itself), `?level=i` alone starts an unpinned run there, and `?last=N` ends the run after level N. `?level` and `?last` take `0 … LEVEL_COUNT − 1` (`@core/run-seed`). A production run always starts at level 0 on a fresh base seed.
 - Light bench: dev panel → `bench` → `poolsAtPeak` drives all pool slots at peak; `frame time` → `log summary` logs `{ frames, meanMs, p95Ms, worstMs, over33 }`.
 - Fonts: Black Ops One (display) and Pixelify Sans (body) are self-hosted in `public/fonts/` with their OFL licences; CSS vars `--font-display` / `--font-body`.
 - `.claude/skills/threejs-builder/` (copied from v2) covers three.js patterns: glTF loading/cloning, coordinate frames, game patterns.

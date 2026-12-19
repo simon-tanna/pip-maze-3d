@@ -1,7 +1,7 @@
 /**
  * The game's state machine (spec: State machine):
  * `loading → building → entering → playing → leaving → building → …`, `leaving → ended`
- * after the last slice level, `ended → building` on restart, and `failed` from anywhere.
+ * after the last level, `ended → building` on restart, and `failed` from anywhere.
  *
  * `createGameState` is the bare machine (legal transitions + change listeners).
  * `createDirector` drives it on the fixed loop's ticks: it builds levels, times the
@@ -16,7 +16,7 @@ import type { GeneratedLevel, Level, MummyTrap } from '@core/generator';
 import type { WorldXZ } from '@core/grid';
 import { levelBlades } from '@core/blade';
 import { levelFlames, levelSpikes } from '@core/hazards';
-import { restartRun, seedForLevel, SLICE_LEVELS } from '@core/run-seed';
+import { LEVEL_COUNT, restartRun, seedForLevel } from '@core/run-seed';
 import type { RunStart } from '@core/run-seed';
 import type { Sim } from './sim';
 
@@ -113,7 +113,7 @@ export interface DirectorOptions {
   dev?: boolean;
   /** Where the production warning goes (default `console.warn`). */
   warn?(message: string): void;
-  /** Index of the last level; its chest ends the slice. */
+  /** Index of the last level (default `LEVEL_COUNT - 1`); its chest ends the run. */
   lastLevel?: number;
   /** A restart began a new run (unpinned: a fresh base seed). */
   onRun?(run: RunStart): void;
@@ -142,7 +142,7 @@ const EPSILON = 1e-6;
 export function createDirector(opts: DirectorOptions): Director {
   const { machine, sim, view, transition, cameraRig } = opts;
   const generate = opts.generate ?? generateLevel;
-  const lastLevel = opts.lastLevel ?? SLICE_LEVELS - 1;
+  const lastLevel = opts.lastLevel ?? LEVEL_COUNT - 1;
   const dev = opts.dev ?? true;
   const warn = opts.warn ?? ((message: string) => console.warn(message));
   let run = opts.run;
