@@ -67,12 +67,20 @@ const stepping = (state: MummyState, from: GridPos, to: GridPos, progress: numbe
   return { now: mummy(state, { from, to, progress, facing }), at };
 };
 
-const slot = (root: Object3D) => root.getObjectByName('mummy_0') as Group;
+/**
+ * Slot `i` (default 0), by its position under `mummies`, not by name: the model's own
+ * meshes are named `mummy`, `mummy_1`, … too.
+ */
+const slot = (root: Object3D, i = 0) => {
+  const s = root.getObjectByName('mummies')?.children[i];
+  if (!s) throw new Error(`no mummy slot ${i}`);
+  return s as Group;
+};
 const body = (root: Object3D) => slot(root).getObjectByName('mummy_body') as Object3D;
-/** Slot 0's eye material (every slot has its own). */
-const eyeMaterial = (root: Object3D) => {
+/** Slot `i`'s eye material (default 0; every slot has its own). */
+const eyeMaterial = (root: Object3D, i = 0) => {
   let eye: MeshStandardMaterial | null = null;
-  slot(root).traverse((o) => {
+  slot(root, i).traverse((o) => {
     const m = (o as Mesh).material as MeshStandardMaterial | undefined;
     if ((o as Mesh).isMesh && m?.name === 'CURSE') eye = m;
   });
@@ -292,14 +300,8 @@ describe('mummy eyes: CURSE emissive per state over time', () => {
 describe('mummy eyes: normalised by count (several above the bloom line)', () => {
   /** Slot `i`'s drawn eye: the pose's glow, checked against its CURSE material. */
   const drawn = (v: ReturnType<typeof view>, i: number) => {
-    let eye: MeshStandardMaterial | null = null;
-    // By position: the model's own meshes are named `mummy`, `mummy_1`, … too.
-    v.group.getObjectByName('mummies')?.children[i]?.traverse((o) => {
-      const mat = (o as Mesh).material as MeshStandardMaterial | undefined;
-      if ((o as Mesh).isMesh && mat?.name === 'CURSE') eye = mat;
-    });
     const glow = v.pose(i)?.eyeGlow ?? NaN;
-    expect((eye as MeshStandardMaterial | null)?.emissiveIntensity).toBeCloseTo(glow, 9);
+    expect(eyeMaterial(v.group, i).emissiveIntensity).toBeCloseTo(glow, 9);
     return glow;
   };
   const crowd = (...states: MummyState[]) => states.map((state, index) => mummy(state, { index }));
@@ -556,11 +558,8 @@ describe('mummies view: the model in the level', () => {
       mummy('return', { index: 1, facing: 'north' }),
     ];
     v.update(both, { levelMs: 0, position: (i) => sim[i] ?? AT });
-    // By slot (the GLB's own primitives are named `mummy_1`… too, so not by name).
-    const holder = (i: number) =>
-      (v.group.getObjectByName('mummies') as Group).children[i] as Group;
     const drawn = [0, 1].map((i) => {
-      const { position } = holder(i);
+      const { position } = slot(v.group, i);
       return { x: position.x, z: position.z };
     });
     const [c, r] = drawn as [WorldXZ, WorldXZ];
@@ -586,7 +585,7 @@ describe('mummies view: the model in the level', () => {
     // Apart again, both are back on their lines.
     const far: WorldXZ[] = [AT, { x: AT.x + 4, z: AT.z }];
     v.update(both, { levelMs: 1000, position: (i) => far[i] ?? AT });
-    const holder1 = holder(1);
+    const holder1 = slot(v.group, 1);
     expect(holder1.position.x).toBeCloseTo(AT.x + 4, 9);
     // A crumbling mummy makes nobody step aside.
     v.died(0, 2000);
