@@ -41,6 +41,14 @@ def main() -> None:
             if w <= 0 or h <= 0:
                 failures.append(f"{shot}: empty image")
             print(f"[ok] {shot}: {path.name} {w}x{h}")
+        # Pip has a `win` clip (m3 ticket 14), so his renders add its strip.
+        win = Path(tmp) / "t-win.png"
+        if report["strips"] != ["walk", "win"]:
+            failures.append(f"strips are {report['strips']}, expected walk and win")
+        if not win.exists():
+            failures.append(f"win: {win.name} was not written")
+        else:
+            print(f"[ok] win: {win.name}")
         # The game frame is 1920x1080 at scale 1; Pip's projected height is measured there.
         px = report["game_height_px_1080"]
         if not 50 <= px <= 100:

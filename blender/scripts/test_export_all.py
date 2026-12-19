@@ -1,7 +1,8 @@
 """export_all takes each .blend's profile from the asset, and reports every failure.
 
 Builds a throwaway source tree of .blend files and runs export_all over it:
-  * characters/pip.blend: Pip, under characters/, so the skinned profile → exports.
+  * characters/pip.blend: Pip with the default clips (idle/walk: his `win` removed), under
+    characters/, so the skinned profile → exports.
   * characters/broken.blend: no armature, so the character contract fails.
   * characters/runner.blend: Pip with clips idle/run, declared by the scene's
     `export_clips` property → exports.
@@ -32,6 +33,12 @@ def save(path: Path) -> None:
     bpy.ops.wm.save_as_mainfile(filepath=str(path))
 
 
+def pip_two_clips() -> None:
+    """Pip with the default clips (CHARACTER_CLIPS): his `win` (m3 ticket 14) removed."""
+    build()
+    bpy.data.actions.remove(bpy.data.actions["win"])
+
+
 def rigged_prop() -> None:
     reset_scene()
     bpy.ops.mesh.primitive_cube_add()
@@ -44,14 +51,14 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         src, out = Path(tmp) / "src", Path(tmp) / "models"
 
-        build()
+        pip_two_clips()
         save(src / "characters" / "pip.blend")
 
         reset_scene()
         bpy.ops.mesh.primitive_cube_add()
         save(src / "characters" / "broken.blend")
 
-        build()
+        pip_two_clips()
         bpy.data.actions["walk"].name = "run"
         bpy.context.scene["export_clips"] = "idle,run"
         save(src / "characters" / "runner.blend")

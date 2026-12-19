@@ -1,5 +1,5 @@
-import { Box3, Vector3 } from 'three';
-import type { Bone, Material, Mesh, Object3D, SkinnedMesh } from 'three';
+import { Box3, Quaternion, Vector3 } from 'three';
+import type { AnimationClip, Bone, Material, Mesh, Object3D, SkinnedMesh } from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { HERO_MODEL } from '@render/hero';
@@ -41,12 +41,64 @@ describe('Pip GLB', () => {
     }
   });
 
-  it('has exactly the clips idle and walk, each starting at t = 0', () => {
-    expect(gltf.animations.map((c) => c.name).sort()).toEqual(['idle', 'walk']);
+  it('has exactly the clips idle, walk and win, each starting at t = 0', () => {
+    expect(gltf.animations.map((c) => c.name).sort()).toEqual(['idle', 'walk', 'win']);
     for (const clip of gltf.animations) {
       const first = Math.min(...clip.tracks.map((t) => t.times[0] ?? Infinity));
       expect(first, clip.name).toBeCloseTo(0, 6);
     }
+  });
+
+  // M3 ticket 14: both arms up in a V and a hop, looping in about 900 ms. Frame 0 is the
+  // arms-up pose with the feet down, because reduced motion holds that frame.
+  describe('win clip', () => {
+    const FPS = 24; // lib/character.py's FPS, Pip's clips' frame rate
+    const win = (): AnimationClip => {
+      const clip = gltf.animations.find((c) => c.name === 'win');
+      if (!clip) throw new Error('no win clip');
+      return clip;
+    };
+    const track = (bone: string, prop: 'position' | 'quaternion') => {
+      const t = win().tracks.find((k) => k.name === `${bone}.${prop}`);
+      if (!t) throw new Error(`win has no ${bone}.${prop} track`);
+      return t;
+    };
+    const restBone = (name: string): Bone => {
+      const b = gltf.scene.getObjectByName(name);
+      if (!b) throw new Error(`no bone ${name}`);
+      return b as Bone;
+    };
+    const quatAt = (bone: string, i: number) => {
+      const v = track(bone, 'quaternion').values;
+      return new Quaternion(v[i * 4], v[i * 4 + 1], v[i * 4 + 2], v[i * 4 + 3]);
+    };
+
+    it('loops in about 900 ms, a whole number of frames', () => {
+      const frames = win().duration * FPS;
+      expect(frames).toBeCloseTo(Math.round(frames), 4);
+      expect(win().duration).toBeGreaterThan(0.85);
+      expect(win().duration).toBeLessThan(0.95);
+    });
+
+    it('holds both arms up at frame 0, about 1.9 rad from the A-pose', () => {
+      for (const arm of ['arm_L', 'arm_R']) {
+        const angle = quatAt(arm, 0).angleTo(restBone(arm).quaternion);
+        expect(angle, arm).toBeGreaterThan(1.7);
+        expect(angle, arm).toBeLessThan(2.1);
+        // Up, not down: the hand ends above the shoulder.
+        const down = new Vector3(0, -1, 0).applyQuaternion(quatAt(arm, 0));
+        expect(down.y, arm).toBeGreaterThan(0);
+      }
+    });
+
+    it('has the feet down at frame 0 and hops about 0.12 m', () => {
+      const pos = track('root', 'position').values;
+      const restY = restBone('root').position.y;
+      expect(pos[1]).toBeCloseTo(restY, 4);
+      const peak = Math.max(...Array.from(pos).filter((_, i) => i % 3 === 1)) - restY;
+      expect(peak).toBeGreaterThan(0.09);
+      expect(peak).toBeLessThan(0.15);
+    });
   });
 
   it('names every material slot after a HERO_* palette key', () => {
