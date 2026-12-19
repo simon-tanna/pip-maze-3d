@@ -171,13 +171,15 @@ test('the title shot drifts over Pip, then the crane lands on the rig as descend
   expectPose(start, start.title);
   await expect(title).toBeHidden(); // …and is gone after textFadeMs
 
-  // Midway the camera is between the two poses: lower than the title shot, above the rig.
+  // Halfway through its length the ease-out cubic has covered 7/8 of the way: 1/8 is left.
   const ms = await craneMs(game);
   await game.advance(ms / 2);
   const mid = await frame(game);
   expect(mid.machine).toBe('descending');
-  expect(mid.position.y).toBeLessThan(start.title.position.y - 0.5);
-  expect(mid.position.y).toBeGreaterThan(mid.rig.position.y + 0.1);
+  const gap = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  const left = gap(mid.position, mid.rig.position) / gap(start.title.position, mid.rig.position);
+  expect(left).toBeGreaterThan(0.08);
+  expect(left).toBeLessThan(0.17);
 
   // Run the crane out: its last frame is on the rig's pose, and `playing` keeps it.
   await game.page.evaluate(() => {
