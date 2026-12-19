@@ -1,11 +1,13 @@
 /**
- * The game's state machine (spec: State machine):
- * `loading → building → entering → playing → leaving → building → …`, `leaving → ended`
- * after the last level, `ended → building` on restart, and `failed` from anywhere.
+ * The game's state machine (M3 spec: State machine and director):
+ * `loading → building → entering → playing → leaving → win → closing → building → …`,
+ * and `failed` from anywhere. After the last level's chest the Win is the Final Win, and
+ * `closing` builds a new run's first level.
  *
  * `createGameState` is the bare machine (legal transitions + change listeners).
- * `createDirector` drives it on the fixed loop's ticks: it builds levels, times the
- * chest delay and the iris on simulation ms, locks and clears input, and restarts.
+ * `createDirector` drives it on the fixed loop's ticks: it builds levels, times the chest
+ * delay, the Win's input lock and the iris on simulation ms, locks and clears input, and
+ * starts new runs.
  *
  * Layering: `src/game` imports nothing from `render`, `ui` or three.js. The director
  * depends on the interfaces declared here (`ChamberView`, `Transition`, `CameraRig`);
@@ -21,15 +23,16 @@ import type { RunStart } from '@core/run-seed';
 import type { Sim } from './sim';
 
 export type MachineState =
-  'loading' | 'building' | 'entering' | 'playing' | 'leaving' | 'ended' | 'failed';
+  'loading' | 'building' | 'entering' | 'playing' | 'leaving' | 'win' | 'closing' | 'failed';
 
 const NEXT: Readonly<Record<MachineState, readonly MachineState[]>> = {
   loading: ['building', 'failed'],
   building: ['entering', 'failed'],
   entering: ['playing', 'failed'],
   playing: ['leaving', 'failed'],
-  leaving: ['building', 'ended', 'failed'],
-  ended: ['building', 'failed'],
+  leaving: ['win', 'failed'],
+  win: ['closing', 'failed'],
+  closing: ['building', 'failed'],
   failed: [],
 };
 
@@ -134,8 +137,13 @@ export interface DirectorOptions {
   warn?(message: string): void;
   /** Index of the last level (default `LEVEL_COUNT - 1`); its chest ends the run. */
   lastLevel?: number;
-  /** A restart began a new run (unpinned: a fresh base seed). */
+  /** A Final Win began a new run with a new base (unpinned: a fresh base seed). */
   onRun?(run: RunStart): void;
+  /**
+   * A run began: fires once per run, when its first level enters `playing` (from ticket
+   * 09, on entering `descending` when the shell leads into play).
+   */
+  onRunStart?(): void;
   /** A load, build or compile error put the machine in `failed`. */
   onError?(error: unknown): void;
 }
@@ -145,8 +153,11 @@ export interface Director {
   start(): void;
   /** One fixed tick: the simulation, then the machine's timers. */
   update(): void;
-  /** `ended → building`; false (and nothing happens) in any other state. */
-  restart(): boolean;
+  /**
+   * `win → closing`: the iris closes on the chest. False (and nothing happens) in any other
+   * state and inside the Win's input lock.
+   */
+  continue(): boolean;
   /** Go `failed` (once) and report `error`. */
   fail(error: unknown): void;
   readonly levelIndex: number;
@@ -159,6 +170,10 @@ export interface Director {
   readonly run: RunStart;
   /** The level being played. */
   readonly level: Level | null;
+  /** In `win` and `closing`: this is the Final Win (the last level's). False elsewhere. */
+  readonly final: boolean;
+  /** In `win`, inside its input lock (`winLockMs`, or `finalLockMs` on the Final Win). */
+  readonly winLocked: boolean;
 }
 
 /** Float slack for "at or after" checks on tick-derived times. */
@@ -178,16 +193,26 @@ export function createDirector(opts: DirectorOptions): Director {
   let ready = false;
   /** When the current state began, sim ms. */
   let stateSinceMs = 0;
-  /** When `leaving`'s iris began to close, sim ms (null before it has). */
-  let closingAt: number | null = null;
   let chestAt: WorldXZ = { x: 0, z: 0 };
+  /** The current Win is the Final Win (set on entering `win`). */
+  let final = false;
+  /** The next `playing` is a run's first: `onRunStart` fires there. */
+  let runStarting = true;
 
   const now = () => sim.timeAt(0);
   const irisMs = () => (opts.reducedMotion() ? 0 : TRANSITION_TIMING.irisMs);
   const elapsed = (ms: number, from = stateSinceMs) => now() + EPSILON >= from + ms;
 
-  machine.onChange(() => {
+  const inWin = () => machine.state === 'win' || machine.state === 'closing';
+  const winLocked = () => {
+    if (machine.state !== 'win') return false;
+    const timing = opts.shellTiming();
+    return !elapsed(final ? timing.finalLockMs : timing.winLockMs);
+  };
+
+  machine.onChange((to) => {
     stateSinceMs = now();
+    if (to === 'win') final = levelIndex >= lastLevel;
   });
 
   const fail = (error: unknown) => {
@@ -235,12 +260,22 @@ export function createDirector(opts: DirectorOptions): Director {
     );
   };
 
+  /** After the Final Win: a new run (a fresh base unless pinned), from its first level. */
+  const newRun = () => {
+    const next = restartRun(run, opts.drawSeed);
+    if (next !== run) {
+      run = next;
+      opts.onRun?.(run);
+    }
+    runStarting = true;
+    build(run.level);
+  };
+
   sim.on('chestOpened', (e) => {
     if (machine.state !== 'playing') return;
     sim.input.clear();
     machine.go('leaving');
     chestAt = e.world;
-    closingAt = null;
   });
 
   return {
@@ -256,19 +291,21 @@ export function createDirector(opts: DirectorOptions): Director {
     get level() {
       return level;
     },
+    get final() {
+      return final && inWin();
+    },
+    get winLocked() {
+      return winLocked();
+    },
     start() {
       build(run.level);
     },
     fail,
-    restart() {
-      if (machine.state !== 'ended') return false;
-      const next = restartRun(run, opts.drawSeed);
-      if (next !== run) {
-        run = next;
-        opts.onRun?.(run);
-      }
+    continue() {
+      if (machine.state !== 'win' || winLocked()) return false;
       sim.input.clear();
-      build(run.level);
+      machine.go('closing');
+      transition.close(chestAt, irisMs());
       return true;
     },
     update() {
@@ -283,18 +320,18 @@ export function createDirector(opts: DirectorOptions): Director {
           if (!elapsed(irisMs())) break;
           sim.input.clear(); // nothing pressed or held through the iris walks on arrival
           machine.go('playing');
+          if (runStarting) {
+            runStarting = false;
+            opts.onRunStart?.();
+          }
           break;
         case 'leaving':
-          if (closingAt === null) {
-            if (!elapsed(TRANSITION_TIMING.chestDelayMs)) break;
-            closingAt = now();
-            transition.close(chestAt, irisMs());
-          }
-          if (!elapsed(irisMs(), closingAt)) break;
-          if (levelIndex >= lastLevel) {
-            machine.go('ended');
-            if (level) sim.load(level); // keys reset; the run tally's coins stay
-          } else build(levelIndex + 1);
+          if (elapsed(TRANSITION_TIMING.chestDelayMs)) machine.go('win');
+          break;
+        case 'closing':
+          if (!elapsed(irisMs())) break;
+          if (final) newRun();
+          else build(levelIndex + 1);
           break;
         default:
           break;

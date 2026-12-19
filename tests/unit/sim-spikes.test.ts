@@ -193,6 +193,8 @@ describe('sim.spikes()', () => {
   it('load swaps the spikes in on a restarted clock', () => {
     const g = setup({ spikes: [SPIKE_ON_NEXT] });
     g.machine.go('leaving');
+    g.machine.go('win');
+    g.machine.go('closing');
     g.machine.go('building');
     g.sim.load({ map: MAP, coins: [], key: KEY, key2: null });
     expect(g.sim.spikes()).toEqual([]);

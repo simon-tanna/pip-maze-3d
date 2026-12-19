@@ -2,8 +2,9 @@
  * The slice's acceptance journey (spec: Acceptance), on the shared pinned-seed fixture:
  * walk to the key, die on a known flame and respawn at the start with the key restored,
  * walk the route again to the key and the chest (crossing level 0's blade while it is up),
- * see level 1 build, reach the end card and restart. It keeps M1's 0 → 1 journey with the
- * dev-only `?last=1` (the run itself now ends after level 4: `end-card.spec.ts`).
+ * press through the Win, see level 1 build, reach the Final Win and start a new run. It
+ * keeps M1's 0 → 1 journey with the dev-only `?last=1` (the Final Win after a pinned level 4
+ * is `final-win.spec.ts`).
  *
  * Level 0 runs with hazards live. Level 1's route crosses a blade and three flames that
  * the other specs already cover, so the journey walks it with `hazardsOff(true)`.
@@ -96,7 +97,7 @@ const hazard = <T extends 'flames' | 'blades'>(page: Page, kind: T, tile: typeof
     [kind, tile] as const,
   );
 
-test('the slice: key, a flame death and respawn, the chest past the blade, level 1, the end card and restart', async ({
+test('the slice: key, a flame death and respawn, the chest past the blade, the Win, level 1, the Final Win and a new run', async ({
   game,
 }) => {
   test.setTimeout(120_000);
@@ -152,7 +153,8 @@ test('the slice: key, a flame death and respawn, the chest past the blade, level
   expect(atChest).toMatchObject({ tile: chestLeg(LEVEL_0).tile, machine: 'leaving', keys: 1 });
   expect((await types(page)).filter((t) => t === 'died')).toHaveLength(1);
 
-  // Level 1 builds behind the iris and plays.
+  // The Win, then level 1 builds behind the iris and plays.
+  await game.continueWin();
   await untilState(game, 'playing');
   expect(await game.snapshot()).toMatchObject({
     levelIndex: 1,
@@ -162,27 +164,29 @@ test('the slice: key, a flame death and respawn, the chest past the blade, level
   });
   await expect(page.locator('[data-hud="chamber"]')).toHaveText('CHAMBER 2');
 
-  // Level 1 to its chest (hazards off: see the header), then the end card.
+  // Level 1 to its chest (hazards off: see the header), then the Final Win.
   await game.hazardsOff(true);
   const done = await game.walk(routeMoves(LEVEL_1), { frames: 'last' });
-  expect(done).toMatchObject({ tile: chestLeg(LEVEL_1).tile, machine: 'leaving' });
+  expect(done).toMatchObject({ tile: chestLeg(LEVEL_1).tile, machine: 'leaving', coins: 2 });
   await game.hazardsOff(false);
-  await untilState(game, 'ended');
-  const card = page.locator('[data-screen="ended"]');
-  await expect(card).toContainText('END OF SLICE');
-  await expect(card).toContainText('COINS 2');
+  await untilState(game, 'win');
+  expect(await game.snapshot()).toMatchObject({ final: true, coins: 2 });
+  const screen = page.locator('[data-screen="win"]');
+  await expect(screen).toBeVisible();
 
-  // A fresh key restarts at the pinned level and seed; coins carry over.
-  await game.tap('east');
-  await expect(card).toHaveCount(0);
+  // A key after the lock starts a new run at the pinned level and seed; the run's coin
+  // count starts again.
+  await game.continueWin();
+  await expect(screen).toBeHidden();
   await untilState(game, 'playing');
   expect(await game.snapshot()).toMatchObject({
     levelIndex: 0,
     tile: LEVEL_0.start,
     keys: 0,
-    coins: 2,
+    coins: 0,
     dying: false,
   });
+  await expect(page.locator('[data-hud="coin-count"]')).toHaveText('0');
   expect(await page.evaluate(() => (window as unknown as Win).__game.run)).toMatchObject({
     pinned: true,
     level: 0,
@@ -192,11 +196,14 @@ test('the slice: key, a flame death and respawn, the chest past the blade, level
 
   expect((await types(page)).filter((t) => t.startsWith('machine:'))).toEqual([
     'machine:leaving',
+    'machine:win',
+    'machine:closing',
     'machine:building',
     'machine:entering',
     'machine:playing',
     'machine:leaving',
-    'machine:ended',
+    'machine:win',
+    'machine:closing',
     'machine:building',
     'machine:entering',
     'machine:playing',

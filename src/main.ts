@@ -7,7 +7,7 @@ import { planProps } from '@core/decor';
 import { mazeBounds } from '@core/grid';
 import { resolveLastLevel, resolveRun } from '@core/run-seed';
 import type { RunStart } from '@core/run-seed';
-import { bindKeyboard, bindRestart } from '@game/keyboard';
+import { bindKeyboard, bindShellKeys } from '@game/keyboard';
 import { createFixedLoop } from '@game/loop';
 import { createRunTally, createSim, HIT_STOP } from '@game/sim';
 import { createDirector, createGameState } from '@game/state';
@@ -43,6 +43,8 @@ import type { Vec3 } from '@ui/mummy-marks';
 import type { Iris } from '@ui/iris';
 import { createScreens } from '@ui/screens';
 import type { Screens } from '@ui/screens';
+import { createWinScreen } from '@ui/win-screen';
+import type { WinScreen } from '@ui/win-screen';
 import './style.css';
 
 /** Expose every palette colour to CSS as `--kebab-name` (e.g. `--ink`, `--gold-light`). */
@@ -113,6 +115,7 @@ interface Shell {
   hudLayer: HTMLElement;
   iris: Iris;
   screens: Screens;
+  win: WinScreen;
   scene: Scene;
   camera: PerspectiveCamera;
   project: ReturnType<typeof createProjector>;
@@ -123,7 +126,8 @@ interface Shell {
 
 /**
  * What exists before anything loads: the machine, the scene and camera, and `#hud`'s
- * layers (bottom to top: the HUD, the iris, the full-screen cards), with "Loading…" up.
+ * layers (bottom to top: the HUD, the iris, the full-screen cards, the Win), with
+ * "Loading…" up.
  */
 function createShell(): Shell {
   const container = document.getElementById('game');
@@ -145,6 +149,7 @@ function createShell(): Shell {
   const iris = createIris({ root: overlay, now: () => clock.now(), project });
   const screens = createScreens(overlay);
   screens.loading();
+  const win = createWinScreen(overlay);
 
   return {
     container,
@@ -152,6 +157,7 @@ function createShell(): Shell {
     hudLayer,
     iris,
     screens,
+    win,
     scene,
     camera,
     project,
@@ -167,11 +173,12 @@ function createShell(): Shell {
 /**
  * Boot. `#hud` shows "Loading…" on INK while the GLBs load; then the director
  * (`@game/state`) runs the machine on the fixed loop: `building` (behind the shut iris) →
- * `entering` (the iris opens on the hero) → `playing` → `leaving` (the chest opens, the
- * iris closes on it) → the next level, or the end card after the last level.
+ * `entering` (the iris opens on the hero) → `playing` → `leaving` (the chest opens) →
+ * `win` (a key, after its lock) → `closing` (the iris closes on the chest) → the next
+ * level, or after the last level's Final Win a new run.
  */
 async function boot(shell: Shell): Promise<void> {
-  const { container, machine, hudLayer, iris, screens, scene, camera, project, clock } = shell;
+  const { container, machine, hudLayer, iris, screens, win, scene, camera, project, clock } = shell;
   const view = createRenderer(container, scene, camera);
   const { renderer } = view;
   scene.environment = createPaletteEnvironment(renderer);
@@ -432,11 +439,17 @@ async function boot(shell: Shell): Promise<void> {
     // A level that lost its wall spikes to the fairness check fails dev, warns in production.
     dev: import.meta.env.DEV,
     onRun: logRun,
+    // The run's gold: the tally and the HUD's figure count from 0 each run.
+    onRunStart() {
+      tally.coins = 0;
+      hud.setCoins(0);
+    },
     onError: shell.showError,
   });
 
   machine.onChange((to) => {
-    if (to === 'ended') screens.ended(tally.coins);
+    if (to === 'win') win.show({ final: director.final });
+    else if (to === 'closing') win.hide();
     else if (to === 'building') screens.hide();
     else if (to === 'playing' && document.body.dataset['ready'] === undefined) {
       document.body.dataset['ready'] = 'true'; // e2e waits on this
@@ -444,8 +457,8 @@ async function boot(shell: Shell): Promise<void> {
   });
 
   const loop = createFixedLoop({ update: () => director.update(), render: frame });
-  // The restart listener goes first, so the key that restarts never reaches grid input.
-  bindRestart(window, { ended: () => machine.state === 'ended', restart: director.restart });
+  // The shell's keys go first (capture phase), so a key the Win takes never reaches grid input.
+  bindShellKeys(window, { state: () => machine.state, win: () => director.continue() });
   bindKeyboard(window, sim.input);
 
   const guard = createRigGuard(

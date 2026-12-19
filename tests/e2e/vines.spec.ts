@@ -155,6 +155,7 @@ test('no rig-guard violations and an unchanged program count across the level 0 
   await game.hazardsOff(true);
   const s = await game.walk(routeMoves(LEVEL_0), { frames: 'last' });
   expect(s.machine).toBe('leaving');
+  await game.continueWin();
   for (let ms = 0; (await game.snapshot()).machine !== 'playing'; ms += 200) {
     if (ms > 4000) throw new Error('level 1 never started playing');
     await game.advance(200);

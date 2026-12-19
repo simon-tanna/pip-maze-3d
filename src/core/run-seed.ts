@@ -45,8 +45,8 @@ function parseLevel(raw: string): number | null {
 }
 
 /**
- * Dev-only `?last=N` (0 to `LEVEL_COUNT - 1`): the level whose chest shows the end card,
- * so a journey can end early (M1's 0 → 1 end-card specs run with `?last=1`). Absent or
+ * Dev-only `?last=N` (0 to `LEVEL_COUNT - 1`): the level whose chest is the Final Win, so
+ * a journey can end early (M1's 0 → 1 journeys run with `?last=1`). Absent or
  * invalid leaves `lastLevel` undefined (the director's default, the last level);
  * invalid also warns. `main.ts` calls it only under `import.meta.env.DEV`.
  */
@@ -94,8 +94,8 @@ export function resolveRun(params: Params, drawSeed: () => number): RunStart {
 }
 
 /**
- * The run after the end card's restart: a pinned run replays as it is (same level, same
- * seed); an unpinned one starts over at level 0 with a freshly drawn base seed.
+ * The run after a Final Win: a pinned run replays as it is (same level, same seed); an
+ * unpinned one starts over at level 0 with a freshly drawn base seed.
  */
 export function restartRun(run: RunStart, drawSeed: () => number): RunStart {
   if (run.pinned) return run;

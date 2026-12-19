@@ -138,6 +138,7 @@ test('level 3: two slots; key 2 after key 1; a death holding key 1 restores it a
   );
   expect(done).toMatchObject({ tile: chestLeg(LEVEL_3).tile, machine: 'leaving', keys: 2 });
   expect(await drain(page)).toEqual(['chestOpened']);
+  await game.continueWin();
   await untilState(game, 'playing');
   expect((await game.snapshot()).levelIndex).toBe(4);
 });
