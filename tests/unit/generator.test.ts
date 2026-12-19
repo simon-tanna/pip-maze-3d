@@ -3,6 +3,7 @@ import {
   COIN_MAX,
   COIN_MIN,
   generateLevel,
+  generateLevelTraced,
   isFair,
   LEVEL_CONFIGS,
   levelSeed,
@@ -68,6 +69,52 @@ describe('generateLevel wall spikes', () => {
         l.traps.filter((t) => t.type === 'wallSpike'),
         where,
       ).toEqual(f.wallSpikes);
+    }
+  });
+});
+
+describe('generateLevel with a config list', () => {
+  // A level past v2's last, extrapolated from its curve (the levels harness sweeps these).
+  const level8 = LEVEL_CONFIGS[8];
+  if (!level8) throw new RangeError('v2 has nine levels');
+  const extra = {
+    ...level8,
+    mummies: 6,
+    trapCount: 27,
+    loopFactor: 0.09,
+    targetCrit: 89,
+    targetDensity: 1.98,
+  };
+  const extended = [...LEVEL_CONFIGS, extra];
+
+  it('leaves every baseline (index, seed) identical when configs are appended', () => {
+    for (const b of baseline) {
+      expect(generateLevel(b.i, b.seed, extended)).toEqual(generateLevel(b.i, b.seed));
+    }
+  });
+
+  it('builds an appended index as a fair, dual-key level', () => {
+    for (const seed of SEEDS.slice(0, 5)) {
+      const level = generateLevel(9, seed, extended);
+      expect(isFair(level).fair).toBe(true);
+      expect(level.key2).not.toBeNull();
+    }
+  });
+
+  it('throws for an index past the list', () => {
+    expect(() => generateLevel(9, 1)).toThrow();
+  });
+});
+
+describe('generateLevelTraced', () => {
+  it('returns generateLevel’s level and how it got there', () => {
+    for (const seed of SEEDS.slice(0, 5)) {
+      const { level, trace } = generateLevelTraced(8, seed);
+      expect(level).toEqual(generateLevel(8, seed));
+      expect(trace.path).toBe('candidate');
+      expect(trace.fairCandidates).toBeGreaterThan(0);
+      expect(trace.fairCandidates).toBeLessThanOrEqual(trace.attempts);
+      expect(trace.attempts).toBeLessThanOrEqual(30);
     }
   });
 });

@@ -8,8 +8,10 @@
  *
  * Run the full report with `pnpm sim:thinning`; `mummy-thinning.test.ts` smoke-runs it.
  */
+import type { Dir } from '@core/grid-input';
 import type { MummyState } from '@core/mummy-ai';
 import { levelRun } from './level-sim';
+import type { LevelRun } from './level-sim';
 
 export interface ThinningSeed {
   seed: number;
@@ -34,10 +36,12 @@ export interface ThinningReport {
   bladeDeathIn: Partial<Record<MummyState, number>>;
 }
 
-export function thinSeed(level: number, seed: number, seconds: number): ThinningSeed {
-  const run = levelRun(level, seed);
+/**
+ * Count this run's thinning from now on: listeners on its sim fill the returned row as it
+ * plays (the levels harness reads it after its own pass).
+ */
+export function watchThinning(run: LevelRun, seed: number): ThinningSeed {
   const { sim } = run;
-  sim.ignoreHazards = true;
   const out: ThinningSeed = {
     seed,
     mummies: sim.mummies().length,
@@ -56,12 +60,43 @@ export function thinSeed(level: number, seed: number, seconds: number): Thinning
     if (e.cause !== 'blade') out.otherDeaths++;
     else out.bladeDeaths.push(sim.mummies()[e.index]?.state ?? 'patrol');
   });
+  return out;
+}
+
+/**
+ * Walk the fair route (stopping at `seconds` of level time), then stand on the chest until
+ * `seconds`. `onTick` runs after every update.
+ */
+export function walkThenWait(run: LevelRun, seconds: number, onTick: () => void = () => {}): void {
+  const { sim } = run;
   const endMs = seconds * 1000;
+  const tick = () => {
+    run.tick();
+    onTick();
+  };
+  const inner: LevelRun = { ...run, tick };
   for (const dir of run.moves) {
     if (sim.snapshot().levelMs >= endMs) break;
-    run.step(dir);
+    stepWith(inner, dir);
   }
-  while (sim.snapshot().levelMs < endMs) run.tick();
+  while (sim.snapshot().levelMs < endMs) tick();
+}
+
+/** `run.step`, through `run.tick` (so a wrapped tick sees every update). */
+function stepWith(run: LevelRun, dir: Dir): void {
+  const { sim } = run;
+  while (sim.snapshot().hitStop) run.tick();
+  sim.input.press(dir);
+  sim.input.release(dir);
+  run.tick();
+  while (sim.snapshot().moving) run.tick();
+}
+
+export function thinSeed(level: number, seed: number, seconds: number): ThinningSeed {
+  const run = levelRun(level, seed);
+  run.sim.ignoreHazards = true;
+  const out = watchThinning(run, seed);
+  walkThenWait(run, seconds);
   return out;
 }
 

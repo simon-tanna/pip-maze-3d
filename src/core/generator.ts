@@ -939,36 +939,73 @@ export function addWallSpikes(level: Level, seed: number): GeneratedLevel {
 const CANDIDATES = 6;
 const MAX_ATTEMPTS = 30;
 
+/** How `generateLevelTraced` reached its level. */
+export interface GenerationTrace {
+  /**
+   * `candidate`: the fair candidate closest to the targets. `wider`: no candidate was
+   * fair, so one more build with `loopFactor` doubled (unchecked for fairness, as in v2).
+   * `level0`: that build failed too, so level 0's config.
+   */
+  path: 'candidate' | 'wider' | 'level0';
+  /** Candidates built in the sampling loop (at most `MAX_ATTEMPTS`). */
+  attempts: number;
+  /** Of those, the fair ones. */
+  fairCandidates: number;
+}
+
 /**
- * Level `levelIndex` (0–8) for `seed`. Rejection sampling: builds several fair
+ * Level `levelIndex` for `seed`. Rejection sampling: builds several fair
  * candidates from consecutive seeds and keeps the one closest to the level's
  * targets, then runs the wall spike pass (`addWallSpikes`) on it with the level
  * seed. Without wall spikes, the level is v2's. Pure and deterministic per
- * (levelIndex, seed).
+ * (levelIndex, seed, configs). `configs` defaults to `LEVEL_CONFIGS` (v2's 0–8); a
+ * list that extends it leaves every earlier index unchanged, because a level reads
+ * only its own config and level 0's (the last fallback).
  */
-export function generateLevel(levelIndex: number, seed: number): GeneratedLevel {
-  const config = at(LEVEL_CONFIGS, levelIndex);
+export function generateLevel(
+  levelIndex: number,
+  seed: number,
+  configs: readonly LevelConfig[] = LEVEL_CONFIGS,
+): GeneratedLevel {
+  return generateLevelTraced(levelIndex, seed, configs).level;
+}
+
+/** `generateLevel`, plus how it got there (the levels harness reports generator health). */
+export function generateLevelTraced(
+  levelIndex: number,
+  seed: number,
+  configs: readonly LevelConfig[] = LEVEL_CONFIGS,
+): { level: GeneratedLevel; trace: GenerationTrace } {
+  const config = at(configs, levelIndex);
   let best: Level | null = null;
   let bestScore = Infinity;
+  let attempts = 0;
+  let fairCandidates = 0;
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     if (best && attempt >= CANDIDATES) break;
+    attempts++;
     const level = generateOnce(levelIndex, seed + attempt, config);
     if (!level || !isFair(level).fair) continue;
+    fairCandidates++;
     const score = scoreLevel(measureLevel(level), config);
     if (score < bestScore) {
       best = level;
       bestScore = score;
     }
   }
-  if (best) return addWallSpikes(best, seed);
+  const traced = (level: Level, path: GenerationTrace['path']) => ({
+    level: addWallSpikes(level, seed),
+    trace: { path, attempts, fairCandidates },
+  });
+  if (best) return traced(best, 'candidate');
 
   const widerConfig = { ...config, loopFactor: Math.min(config.loopFactor * 2, 0.5) };
-  const fallback =
-    generateOnce(levelIndex, seed + MAX_ATTEMPTS, widerConfig) ??
-    generateOnce(0, seed, at(LEVEL_CONFIGS, 0));
+  const wider = generateOnce(levelIndex, seed + MAX_ATTEMPTS, widerConfig);
+  if (wider) return traced(wider, 'wider');
+  const level0 = generateOnce(0, seed, at(configs, 0));
   // v2 would return null here; no seed has ever reached it.
-  if (!fallback) throw new Error(`generateLevel(${levelIndex}, ${seed}): no level could be built`);
-  return addWallSpikes(fallback, seed);
+  if (!level0) throw new Error(`generateLevel(${levelIndex}, ${seed}): no level could be built`);
+  return traced(level0, 'level0');
 }
 
 /** Lightweight multiplicative hash RNG for per-tile variation (hazard phases, decor). */

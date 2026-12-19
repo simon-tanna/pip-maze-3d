@@ -3,8 +3,8 @@
  * sim the way the director's `building` loads it, and a hero that walks its fair route.
  */
 import { levelBlades } from '@core/blade';
-import { generateLevel, isFair } from '@core/generator';
-import type { GeneratedLevel, MummyTrap } from '@core/generator';
+import { generateLevel, isFair, LEVEL_CONFIGS } from '@core/generator';
+import type { GeneratedLevel, LevelConfig, MummyTrap } from '@core/generator';
 import type { Dir } from '@core/grid-input';
 import { levelFlames, levelSpikes } from '@core/hazards';
 import { createSim } from '@game/sim';
@@ -25,11 +25,18 @@ export interface LevelRun {
 const dirOf = (dc: number, dr: number): Dir =>
   dc > 0 ? 'east' : dc < 0 ? 'west' : dr > 0 ? 'south' : 'north';
 
-/** Level `index` for `seed`, playing, with its hazards and mummies (as the director builds it). */
-export function levelRun(index: number, seed: number): LevelRun {
+/**
+ * Level `index` for `seed`, playing, with its hazards and mummies (as the director builds it).
+ * `configs` extends `LEVEL_CONFIGS` for candidate levels past v2's last (`generateLevel`).
+ */
+export function levelRun(
+  index: number,
+  seed: number,
+  configs: readonly LevelConfig[] = LEVEL_CONFIGS,
+): LevelRun {
   const machine = createGameState();
   const sim = createSim({ machine });
-  const level = generateLevel(index, seed);
+  const level = generateLevel(index, seed, configs);
   machine.go('building');
   sim.load({
     ...level,
