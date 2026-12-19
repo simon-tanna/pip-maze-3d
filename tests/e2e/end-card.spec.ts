@@ -6,7 +6,7 @@
  * As in chest-transition.spec.ts, the long walk renders only its last step and waits
  * advance in chunks: SwiftShader frames get slow once a level has been walked.
  */
-import { chestLeg, expect, LEVEL_4, routeMoves, test } from './fixtures/game';
+import { chestLeg, expect, LEVEL_4, routeMoves, test, withLast } from './fixtures/game';
 import type { DevGameWindow, GameDriver, SimSnapshot } from './fixtures/game';
 
 type State = SimSnapshot['machine'];
@@ -35,7 +35,7 @@ test('level 4’s chest shows the end card; a fresh key restarts the pinned leve
 }) => {
   test.slow(); // a full level-4 walk, then a restart
   const { page } = game;
-  await game.boot(LEVEL_4);
+  await game.boot(withLast(LEVEL_4, 4)); // the run goes on past level 4 now
   await expect(page.locator('[data-hud="chamber"]')).toHaveText('CHAMBER 5');
   await expect(page.locator('[data-hud="key-slot"]')).toHaveCount(2);
 

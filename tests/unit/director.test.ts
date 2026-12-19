@@ -4,6 +4,7 @@ import type { WorldXZ } from '@core/grid';
 import { tileToWorld } from '@core/grid';
 import { levelBlades } from '@core/blade';
 import { flamePhase, levelFlames, SPIKE_CYCLE } from '@core/hazards';
+import { LEVEL_COUNT } from '@core/run-seed';
 import type { RunStart } from '@core/run-seed';
 import { createSession, createSim, TICK_MS } from '@game/sim';
 import { createDirector, createGameState, TRANSITION_TIMING } from '@game/state';
@@ -314,17 +315,18 @@ describe('the director', () => {
     ]);
   });
 
-  it('by default the end card follows level 4: levels 0–4 play, then ended', async () => {
+  it('by default the end card follows the last level: levels 0 … LEVEL_COUNT − 1 play, then ended', async () => {
     const g = await playing();
-    for (let index = 1; index <= 4; index++) {
+    const last = LEVEL_COUNT - 1;
+    for (let index = 1; index <= last; index++) {
       g.walk(index === 1 ? 'east' : 'west', 2);
       g.until('playing');
       expect(g.director.levelIndex).toBe(index);
     }
     g.walk('west', 2);
     g.until('ended');
-    expect(g.director.levelIndex).toBe(4);
-    expect(g.builds.map((b) => b.index)).toEqual([0, 1, 2, 3, 4]);
+    expect(g.director.levelIndex).toBe(last);
+    expect(g.builds.map((b) => b.index)).toEqual(Array.from({ length: LEVEL_COUNT }, (_, i) => i));
   });
 
   it('opening the last level’s chest (lastLevel 1, as dev ?last=1) ends the slice: keys reset, coins kept, input cleared', async () => {

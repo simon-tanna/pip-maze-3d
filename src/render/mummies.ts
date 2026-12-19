@@ -4,7 +4,7 @@
  * so what you see is what touches. It replaced ticket 11's greybox capsule and keeps its
  * per-level contract (`build`, `update`, `died`, `teardown`).
  *
- * - One character instance per slot (`MUMMY_CAPACITY`, the most mummies a slice level
+ * - One character instance per slot (`MUMMY_CAPACITY`, the most mummies any level
  *   places), each with its own `AnimationMixer` over the shared clips. Slot `i` is the
  *   sim's mummy `i` (trap order, stable after deaths).
  * - Everything is a function of level time (`sim.levelAt(alpha)`), so it pauses, freezes in
@@ -59,7 +59,6 @@ import { TILE_SIZE, tileToWorld } from '@core/grid';
 import type { GridPos, WorldXZ } from '@core/grid';
 import { MUMMY_TIMING } from '@core/mummy-ai';
 import type { MummyState } from '@core/mummy-ai';
-import { SLICE_LEVELS } from '@core/run-seed';
 import type { MummyNow } from '@game/sim';
 import { blobTexture, facingYaw } from './hero';
 import { look } from './look';
@@ -69,10 +68,8 @@ import { TRUTH_MATERIAL } from './truth-slab';
 /** The mummy's GLB under public/models (built by blender/scripts/build_mummy.py). */
 export const MUMMY_MODEL = 'characters/mummy';
 
-/** The most mummies a slice level places (`LEVEL_CONFIGS[0..4].mummies`). */
-export const MUMMY_CAPACITY = Math.max(
-  ...LEVEL_CONFIGS.slice(0, SLICE_LEVELS).map((c) => c.mummies),
-);
+/** The most mummies a level places: the max `mummies` over every config (all `LEVEL_COUNT`). */
+export const MUMMY_CAPACITY = Math.max(...LEVEL_CONFIGS.map((c) => c.mummies));
 
 export type MummyClip = 'idle' | 'walk' | 'chase' | 'alert' | 'search';
 export const MUMMY_CLIPS: readonly MummyClip[] = ['idle', 'walk', 'chase', 'alert', 'search'];

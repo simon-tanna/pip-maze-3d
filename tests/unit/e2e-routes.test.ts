@@ -2,7 +2,7 @@
  * Proves the shared e2e fixture against the real generator and simulation: each route's
  * walk plan, replayed on a paused loop exactly as `__game.sim` would run it, visits its
  * pickups in order, lands on each leg's tile, collects one key (levels 0–2) or both keys
- * in order (levels 3–4), and opens the chest. If the generator or step timing ever
+ * in order (levels 3 and up), and opens the chest. If the generator or step timing ever
  * changes, this fails here rather than as a confusing e2e timeout.
  */
 import { describe, expect, it } from 'vitest';
@@ -11,6 +11,7 @@ import type { Dir } from '@core/grid-input';
 import { generateLevel, levelSeed } from '@core/generator';
 import type { Level } from '@core/generator';
 import { startTile } from '@core/level';
+import { LEVEL_COUNT } from '@core/run-seed';
 import { createFixedLoop } from '@game/loop';
 import type { FixedLoop } from '@game/loop';
 import { createSim } from '@game/sim';
@@ -81,8 +82,8 @@ function expectedEvents(route: Route, level: Level): string[] {
 }
 
 describe('shared e2e routes', () => {
-  it('each level i route is the pinned run’s level i (seed levelSeed(42, i))', () => {
-    expect(ROUTES.map((r) => r.level)).toEqual([0, 1, 2, 3, 4]);
+  it('every level 0 … LEVEL_COUNT − 1 has a route: the pinned run’s level i (seed levelSeed(42, i))', () => {
+    expect(ROUTES.map((r) => r.level)).toEqual(Array.from({ length: LEVEL_COUNT }, (_, i) => i));
     for (const route of ROUTES) {
       expect(route.seed).toBe(levelSeed(BASE_SEED, route.level));
       expect(route.query).toBe(`?seed=${route.seed}&level=${route.level}`);
@@ -120,7 +121,7 @@ describe('shared e2e routes', () => {
     });
   }
 
-  it('levels 0–2 are one-key routes; levels 3–4 two-key', () => {
+  it('levels 0–2 are one-key routes; levels 3 and up two-key', () => {
     for (const route of ROUTES) {
       const twoKeys = route.legs.some((l) => l.to === 'key2');
       expect([route.level, twoKeys]).toEqual([route.level, route.level >= 3]);

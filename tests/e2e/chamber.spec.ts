@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { ConsoleMessage, Page } from '@playwright/test';
 import palette from '../../src/render/palette.json' with { type: 'json' };
 import baseline from '../fixtures/generator-baseline.json' with { type: 'json' };
+import { LEVEL_COUNT } from '../../src/core/run-seed';
 
 /** Shape of the dev-only `window.__game` handle this spec reads (see src/main.ts). */
 interface DevGame {
@@ -70,7 +71,7 @@ test('without params, the console logs the drawn base seed', async ({ page }) =>
   expect(logs.some((m) => m.text().includes(`base seed ${run.base}`))).toBe(true);
 });
 
-for (const query of ['?level=5', '?seed=abc']) {
+for (const query of [`?level=${LEVEL_COUNT}`, '?seed=abc']) {
   test(`${query} warns and falls back to an unpinned level 0`, async ({ page }) => {
     const logs = await boot(page, query);
     expect(logs.some((m) => m.type() === 'warning' && m.text().startsWith('[run]'))).toBe(true);

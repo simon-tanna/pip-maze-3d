@@ -12,6 +12,7 @@ import {
   tilesWithin,
 } from '@core/generator';
 import { tileKey } from '@core/grid';
+import { LEVEL_COUNT } from '@core/run-seed';
 import baseline from '../fixtures/generator-baseline.json';
 import coinsRoute from '../fixtures/generator-coins-route.json';
 import wallSpikes from '../fixtures/generator-wall-spikes.json';
@@ -102,7 +103,7 @@ describe('generateLevel with a config list', () => {
   });
 
   it('throws for an index past the list', () => {
-    expect(() => generateLevel(9, 1)).toThrow();
+    expect(() => generateLevel(LEVEL_COUNT, 1)).toThrow();
   });
 });
 

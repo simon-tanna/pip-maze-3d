@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { levelSeed } from '@core/generator';
-import { resolveLastLevel, restartRun, resolveRun, seedForLevel } from '@core/run-seed';
+import { LEVEL_CONFIGS, levelSeed } from '@core/generator';
+import {
+  LEVEL_COUNT,
+  resolveLastLevel,
+  restartRun,
+  resolveRun,
+  seedForLevel,
+} from '@core/run-seed';
 
 const draw = () => 777;
 const run = (query: string) => resolveRun(new URLSearchParams(query), draw);
@@ -34,9 +40,19 @@ describe('resolveRun', () => {
     expect(r.seed).toBe(levelSeed(777, 1));
   });
 
-  it('pins any slice level 0–4', () => {
-    expect(run('seed=9&level=2')).toMatchObject({ level: 2, seed: 9, pinned: true, warnings: [] });
-    expect(run('seed=9&level=4')).toMatchObject({ level: 4, seed: 9, pinned: true, warnings: [] });
+  it('plays every level config: LEVEL_COUNT is LEVEL_CONFIGS.length', () => {
+    expect(LEVEL_COUNT).toBe(LEVEL_CONFIGS.length);
+  });
+
+  it('pins any level 0 … LEVEL_COUNT − 1', () => {
+    for (const level of [2, 5, LEVEL_COUNT - 1]) {
+      expect(run(`seed=9&level=${level}`)).toMatchObject({
+        level,
+        seed: 9,
+        pinned: true,
+        warnings: [],
+      });
+    }
   });
 
   it('accepts the full uint32 range', () => {
@@ -44,19 +60,24 @@ describe('resolveRun', () => {
     expect(run('seed=4294967295').seed).toBe(4294967295);
   });
 
-  it.each(['level=5', 'seed=abc', 'seed=-1', 'seed=4294967296', 'seed=1.5', 'seed=0x10', 'seed='])(
-    'warns on %s and falls back to an unpinned level 0',
-    (query) => {
-      const r = run(query);
-      expect(r).toMatchObject({ base: 777, level: 0, seed: 777, pinned: false });
-      expect(r.warnings).toHaveLength(1);
-    },
-  );
+  it.each([
+    `level=${LEVEL_COUNT}`,
+    'seed=abc',
+    'seed=-1',
+    'seed=4294967296',
+    'seed=1.5',
+    'seed=0x10',
+    'seed=',
+  ])('warns on %s and falls back to an unpinned level 0', (query) => {
+    const r = run(query);
+    expect(r).toMatchObject({ base: 777, level: 0, seed: 777, pinned: false });
+    expect(r.warnings).toHaveLength(1);
+  });
 
   it.each([
     ['seed=abc&level=one', ['seed="abc"', 'level="one"']],
     ['seed=abc&level=1', ['seed="abc"', 'level=1']],
-    ['seed=12&level=7', ['level="7"', 'seed=12']],
+    [`seed=12&level=${LEVEL_COUNT}`, [`level="${LEVEL_COUNT}"`, 'seed=12']],
     ['seed=12&level=one', ['level="one"', 'seed=12']],
   ])('on %s, warns about each param it does not use, then falls back', (query, reasons) => {
     const r = run(query);
@@ -77,11 +98,12 @@ describe('resolveLastLevel (dev ?last=N)', () => {
     ['last=0', 0],
     ['last=1', 1],
     ['last=4', 4],
+    [`last=${LEVEL_COUNT - 1}`, LEVEL_COUNT - 1],
   ])('%s overrides the last level', (query, n) => {
     expect(last(query)).toEqual({ lastLevel: n, warnings: [] });
   });
 
-  it.each(['last=5', 'last=-1', 'last=one', 'last=', 'last=1.5'])(
+  it.each([`last=${LEVEL_COUNT}`, 'last=-1', 'last=one', 'last=', 'last=1.5'])(
     'warns on %s and keeps the default last level',
     (query) => {
       const r = last(query);

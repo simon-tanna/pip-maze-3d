@@ -1,15 +1,16 @@
 /**
  * Which level a run starts on, and with what seed (spec: Scope and run → Seeds).
  *
- * `?seed=S&level=i` pins a run: level i is generated with S as its own seed, so any v2
+ * Dev builds only (`main.ts` passes production an empty query, so a production run always
+ * starts at level 0 on a fresh base seed): `?seed=S&level=i` pins a run: level i is generated with S as its own seed, so any v2
  * (index, seed) pair reproduces as-is, and S is the run's base seed for later levels.
  * Without params, the caller draws a base seed (`crypto.getRandomValues` in the browser).
  * Invalid input warns and falls back to an unpinned level 0. Never `Math.random`.
  */
-import { levelSeed } from './generator';
+import { LEVEL_CONFIGS, levelSeed } from './generator';
 
-/** Levels the slice plays (`LEVEL_CONFIGS[0..4]`). */
-export const SLICE_LEVELS = 5;
+/** Levels a run plays: every config, `LEVEL_CONFIGS[0 … LEVEL_COUNT − 1]`. */
+export const LEVEL_COUNT = LEVEL_CONFIGS.length;
 
 export interface RunStart {
   /** The run's base seed. */
@@ -39,13 +40,13 @@ function parseSeed(raw: string): number | null {
 function parseLevel(raw: string): number | null {
   if (!/^\d+$/.test(raw)) return null;
   const n = Number(raw);
-  return n < SLICE_LEVELS ? n : null;
+  return n < LEVEL_COUNT ? n : null;
 }
 
 /**
- * Dev-only `?last=N` (0 to `SLICE_LEVELS - 1`): the level whose chest shows the end card,
+ * Dev-only `?last=N` (0 to `LEVEL_COUNT - 1`): the level whose chest shows the end card,
  * so a journey can end early (M1's 0 → 1 end-card specs run with `?last=1`). Absent or
- * invalid leaves `lastLevel` undefined (the director's default, the last slice level);
+ * invalid leaves `lastLevel` undefined (the director's default, the last level);
  * invalid also warns. `main.ts` calls it only under `import.meta.env.DEV`.
  */
 export function resolveLastLevel(params: Params): {
@@ -56,7 +57,7 @@ export function resolveLastLevel(params: Params): {
   if (raw === null) return { lastLevel: undefined, warnings: [] };
   const n = parseLevel(raw);
   if (n !== null) return { lastLevel: n, warnings: [] };
-  const range = `0–${SLICE_LEVELS - 1}`;
+  const range = `0–${LEVEL_COUNT - 1}`;
   return {
     lastLevel: undefined,
     warnings: [`last=${JSON.stringify(raw)} must be ${range}; lastLevel override ignored`],
@@ -75,7 +76,7 @@ export function resolveRun(params: Params, drawSeed: () => number): RunStart {
   const badSeed = rawSeed !== null && seed === null;
   const badLevel = level === null;
   if (badSeed) warnings.push(`seed=${JSON.stringify(rawSeed)} is not a decimal uint32`);
-  if (badLevel) warnings.push(`level=${JSON.stringify(rawLevel)} must be 0–${SLICE_LEVELS - 1}`);
+  if (badLevel) warnings.push(`level=${JSON.stringify(rawLevel)} must be 0–${LEVEL_COUNT - 1}`);
   if (badSeed || badLevel) {
     if (!badSeed && seed !== null) warnings.push(`seed=${seed} ignored`);
     if (!badLevel && rawLevel !== null) warnings.push(`level=${level} ignored`);

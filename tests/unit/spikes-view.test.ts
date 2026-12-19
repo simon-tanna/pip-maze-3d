@@ -17,6 +17,7 @@ import type {
   WebGLProgramParametersWithUniforms,
 } from 'three';
 import type { Gltf } from '@assets/models';
+import { LEVEL_CONFIGS } from '@core/generator';
 import type { Spike, SpikeState } from '@core/hazards';
 import { tileToWorld } from '@core/grid';
 import { look } from '@render/look';
@@ -146,13 +147,15 @@ const programKeys = (root: Object3D) => {
 };
 
 describe('spikes view: the floor spike (ticket 13)', () => {
-  it('holds the max trapCount over levels 0–4 (17) plates, and their cones', () => {
-    expect(SPIKE_CAPACITY).toBe(17);
+  it('holds the max trapCount over every level config in plates, and their cones', () => {
+    const counts = LEVEL_CONFIGS.map((c) => c.trapCount);
+    expect(counts.every((n) => n <= SPIKE_CAPACITY)).toBe(true);
+    expect(counts).toContain(SPIKE_CAPACITY);
     const v = view();
-    expect(plates(v.group).instanceMatrix.count).toBe(17);
+    expect(plates(v.group).instanceMatrix.count).toBe(SPIKE_CAPACITY);
     expect(cones(v.group).instanceMatrix.count).toBe(FLOOR_CONE_CAPACITY);
-    // Room for the panel's largest grid, so tuning never grows a buffer.
-    expect(FLOOR_CONE_CAPACITY).toBe(17 * 6 * 6);
+    // Room for the panel's largest grid (6 × 6), so tuning never grows a buffer.
+    expect(FLOOR_CONE_CAPACITY).toBe(SPIKE_CAPACITY * 6 * 6);
   });
 
   it('stands a plate on each spike’s tile and a 4 × 4 grid of cones inside its frame', () => {
@@ -336,10 +339,10 @@ describe('spikes view: wall spikes (ticket 14)', () => {
   /** A point on the kit frame's face plane (local z −1), 0.5 m up. */
   const ON_FACE = new Vector3(0, 0.5, -1);
 
-  it('holds 17 wall spikes: two slot frames each, and their cones at the panel’s most per side', () => {
+  it('holds SPIKE_CAPACITY wall spikes: two slot frames each, and their cones at the panel’s most per side', () => {
     const v = view();
-    expect(wall(v.group).instanceMatrix.count).toBe(34);
-    expect(WALL_CONE_CAPACITY).toBe(17 * 2 * 8);
+    expect(wall(v.group).instanceMatrix.count).toBe(2 * SPIKE_CAPACITY);
+    expect(WALL_CONE_CAPACITY).toBe(SPIKE_CAPACITY * 2 * 8);
     expect(wallCones(v.group).instanceMatrix.count).toBe(WALL_CONE_CAPACITY);
   });
 

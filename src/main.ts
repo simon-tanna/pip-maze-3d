@@ -166,7 +166,7 @@ function createShell(): Shell {
  * Boot. `#hud` shows "Loading…" on INK while the GLBs load; then the director
  * (`@game/state`) runs the machine on the fixed loop: `building` (behind the shut iris) →
  * `entering` (the iris opens on the hero) → `playing` → `leaving` (the chest opens, the
- * iris closes on it) → the next level, or the end card after the last slice level.
+ * iris closes on it) → the next level, or the end card after the last level.
  */
 async function boot(shell: Shell): Promise<void> {
   const { container, machine, hudLayer, iris, screens, scene, camera, project, clock } = shell;
@@ -175,16 +175,23 @@ async function boot(shell: Shell): Promise<void> {
   scene.environment = createPaletteEnvironment(renderer);
   const rig = createLightRig(scene);
 
-  const run = resolveRun(new URLSearchParams(location.search), drawSeed);
-  for (const warning of run.warnings) console.warn(`[run] ${warning}`);
-  logRun(run);
-  // Dev-only `?last=N`: end the run after level N (stripped from production).
+  // Every URL parameter is dev-only (`?seed`, `?level`, `?last`; stripped from production):
+  // production reads no query, so a run always starts at level 0 on a fresh base seed.
+  let query = new URLSearchParams();
   let lastLevel: number | undefined;
   if (import.meta.env.DEV) {
-    const last = resolveLastLevel(new URLSearchParams(location.search));
+    query = new URLSearchParams(location.search);
+    // `?last=N`: end the run after level N.
+    const last = resolveLastLevel(query);
     for (const warning of last.warnings) console.warn(`[run] ${warning}`);
     lastLevel = last.lastLevel;
   }
+  const run = resolveRun(query, drawSeed);
+  for (const warning of run.warnings) console.warn(`[run] ${warning}`);
+  logRun(run);
+  // Every model loads here (all `MUMMY_CAPACITY` mummy clones included), and the first
+  // `building`'s precompile compiles every program, before the first screen shows. The shell is not a loading screen and must never become one: no lazy
+  // or background loading behind it, and no loading indicator on it.
   const [kit, bladeKit, flameKit, spikeKit, pip, gold, props, vinesKit, mummyBodies] =
     await Promise.all([
       loadGltf(CHAMBER_KIT),
