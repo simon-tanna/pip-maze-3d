@@ -9,6 +9,8 @@ import { LEVEL_COUNT } from '@core/run-seed';
 import type { RunStart } from '@core/run-seed';
 import { createRunTally, createSim, TICK_MS } from '@game/sim';
 import { createDirector, createGameState, TRANSITION_TIMING } from '@game/state';
+import { createPlayerDb, memoryStorage } from '@game/player-db';
+import { createPlayerMenu } from '@ui/player-menu';
 import type { LevelBuild, MachineState, ShellTiming } from '@game/state';
 
 // Level A: start (1,1), key (2,1), chest (3,1). Level B: start (3,1), key (2,1), chest (1,1).
@@ -759,6 +761,32 @@ describe('the shell states (ticket 09)', () => {
       expect(commits).toBe(accepted ? 1 : 0);
       expect(g.machine.state).toBe(accepted ? 'title' : 'player');
     }
+  });
+
+  it('the Player screen: Enter during entering or inside the lock writes nothing and stays', async () => {
+    const g = await shellBoot();
+    const db = createPlayerDb(memoryStorage());
+    const active: string[] = [];
+    const menu = createPlayerMenu({
+      db,
+      confirm: (commit) => g.director.confirmPlayer(commit),
+      activate: (name) => active.push(name),
+    });
+    menu.open();
+    g.until('entering');
+    menu.entryKey('Enter', 'Bo', 0);
+    expect(g.machine.state).toBe('entering');
+    g.until('player');
+    g.tick(11);
+    menu.entryKey('Enter', 'Bo', 0);
+    expect(g.machine.state).toBe('player');
+    expect(db.all()).toEqual([]);
+    expect(active).toEqual([]);
+    g.tick();
+    menu.entryKey('Enter', 'Bo', 0);
+    expect(g.machine.state).toBe('title');
+    expect(db.all()).toEqual([{ name: 'Bo', coins: 10 }]);
+    expect(active).toEqual(['Bo']);
   });
 
   it('the Title lock refuses at tick 11 and accepts at tick 12', async () => {

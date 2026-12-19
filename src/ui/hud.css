@@ -68,10 +68,25 @@
   min-width: 1ch;
 }
 
-.hud-keys {
+/* The key slots, and v2's name tag 14 px left of them (body 15 px, CREAM). */
+.hud-right {
   position: absolute;
   top: var(--hud-top);
   right: var(--hud-edge);
+  height: calc(var(--hud-slot) + 4px);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.hud-name {
+  font-family: var(--font-body);
+  font-size: 15px;
+  color: var(--cream);
+  white-space: pre;
+}
+
+.hud-keys {
   display: flex;
   gap: 8px;
 }

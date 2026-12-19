@@ -82,6 +82,56 @@
   border: 3px solid var(--stone-dark);
 }
 
+/* The Player screen's list rows (the prototype's `.ps-row`). */
+.shell-row {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 0;
+  font-size: 22px;
+  white-space: pre;
+  background: var(--shadow);
+  border: 3px solid var(--ink);
+  color: var(--stone-light);
+}
+
+.shell-row[data-focused='true'] {
+  color: var(--cream);
+  border-color: var(--sand);
+  background: var(--stone-dark);
+}
+
+/* The name field: a SAND ring and a CREAM caret (the prototype, not v2's FIRE). */
+.shell-input {
+  width: 300px;
+  box-sizing: border-box;
+  padding: 10px 16px;
+  font-family: var(--font-body);
+  font-size: 26px;
+  text-align: center;
+  color: var(--cream);
+  background: var(--shadow);
+  border: 3px solid var(--ink);
+  outline: 2px solid var(--sand);
+  caret-color: var(--cream);
+}
+
+.shell-input::placeholder {
+  color: var(--stone-light);
+  opacity: 0.6;
+}
+
+/* A name error, in FIRE_HOT for 1500 ms (v2; the palette's named exception). */
+.shell-error {
+  color: var(--fire-hot);
+  font-size: 18px;
+}
+
+.shell-hint {
+  font-size: 14px;
+  color: var(--stone-light);
+  opacity: 0.8;
+}
+
 /* The Title's column, low on the left. */
 .shell-info {
   position: absolute;
