@@ -25,14 +25,14 @@ Decided with the human (prototype, 2026-12-19), judged on three shells run end t
 - **3D stage or DOM card: neither. The live chamber is the stage (variant C).**
   - **Player and Title**: DOM over level 0 as it plays. The camera holds a high crane shot that drifts sideways, with Pip right of centre. The text sits in a left-hand column on an `INK` scrim (`color-mix`, no literals). Level 0 has no hazards or mummies, so the live chamber is safe. Grid input is blocked while a shell screen is up, and so is typing in the name field. The HUD hides.
   - **Title → level**: on Enter the text fades and the camera cranes down into the chase camera over `craneMs`, then input unlocks. There's no iris.
-  - **Win**: the chest opens, and after M2's `chestDelayMs` the Win holds `leaving` *before* the iris closes. The hazard clock is already stopped there, so flames, blades, spikes and mummies freeze. Sim time runs on, so Pip's clips play. Pip turns to camera (facing south) and poses. The camera pushes in from the chase pose over `pushMs` to a **steep, near-overhead** framing, because a lower push is blocked by the 2.2 m corridor walls (seen at a dead-end chest). The rays sit behind Pip, and the headline sits in a lower third on a scrim. Any key (after v2's 200 ms) and the iris closes on the chest, as in M2; the next level builds.
+  - **Win**: the chest opens, and after M2's `chestDelayMs` the Win holds `leaving` _before_ the iris closes. The hazard clock is already stopped there, so flames, blades, spikes and mummies freeze. Sim time runs on, so Pip's clips play. Pip turns to camera (facing south) and poses. The camera pushes in from the chase pose over `pushMs` to a **steep, near-overhead** framing, because a lower push is blocked by the 2.2 m corridor walls (seen at a dead-end chest). The rays sit behind Pip, and the headline sits in a lower third on a scrim. Any key (after v2's 200 ms) and the iris closes on the chest, as in M2; the next level builds.
   - **Final Win → Title**: any key, and the iris closes. The run restarts with fresh seeds at level 0 and the iris opens on it, with the Title over the live chamber. M2's end card is retired.
   - Measured cost: none. Programs held at 33 and lights at 9, with no rig-guard violations, in every variant. The rays billboard (`MeshBasicMaterial`, additive) compiles in the boot precompile, so the production rays must be in the scene for that compile too.
 - **Pip's victory pose: a new `win` clip, both arms up with a hop.** The prototype's stand-in is bone offsets over `idle`: both arms raised 1.9 rad from the A-pose (a V, not hands on the hat), tipped forward 0.2, head up 0.25, and a hop of 0.12 m every 900 ms. It eases in over 250 ms. "One arm up" and "idle only" were rejected. The real clip goes in `build_pip.py`, and Pip's export becomes `clips=("idle", "walk", "win")`. That touches `lib/gltf.py`'s character contract, `tests/unit/pip-glb.test.ts` and `pnpm assets:test`. It's HITL art work in the spec.
 - **Rays and glow: v2's.** Gold rays on every Win, and **fire rays on the final Win**. Both are an explicit amendment to the colour reservations, which the spec records in `palette.json`'s `$comment` and CLAUDE.md's Art direction:
   - gold rays count as pickup glow (the treasure);
   - the final Win's fire rays are a new, named exception to "fire for hazards and telegraphs only".
-  The rays are additive, spin once every 40 s, and have a glow core above the bloom line. "Gold always", "cream" and "off" were rejected.
+    The rays are additive, spin once every 40 s, and have a glow core above the bloom line. "Gold always", "cream" and "off" were rejected.
 - **Motion: full by default; reduced motion as prototyped.** Under `prefers-reduced-motion`, the crane and push-in cut, the iris is 0 ms (as in M2), the rays don't spin, the drift and hop stop, and the prompt doesn't pulse. The pose snaps.
 - **The Player screen: as prototyped, in the HUD's look.** "DOOM MAZE" in Black Ops One `SAND` over "PIP'S TEMPLE ADVENTURE", above a panel on an `INK` scrim. "SELECT PLAYER" lists `NAME  N GOLD` rows plus "+ NEW PLAYER" (↑/↓ or W/S, Enter or Space). Name entry has "ENTER YOUR NAME", a 16-character field, "PRESS ENTER TO BEGIN", "Enter a name" or "Name already taken" (case-insensitive) in `FIRE_HOT`, and Esc back to the list. With no saved players it opens straight on name entry. A new player starts with 10 gold. The Title shows "PIP", v2's bio, `Name · N GOLD` and a pulsing "ENTER TO DESCEND".
 
@@ -40,11 +40,32 @@ Preset (`look.shell`, unchanged from the prototype's defaults; the prototype's A
 
 ```json
 {
-  "title": { "titleUp": 16, "titleBack": 10, "titleSide": 5, "titleDrift": 3, "titleDriftS": 24, "craneMs": 900 },
+  "title": {
+    "titleUp": 16,
+    "titleBack": 10,
+    "titleSide": 5,
+    "titleDrift": 3,
+    "titleDriftS": 24,
+    "craneMs": 900
+  },
   "win": { "pushBack": 2.4, "pushUp": 7.5, "pushLookY": 0.8, "pushMs": 700 },
-  "pose": { "armRaise": 1.9, "armSplay": 0.2, "headUp": 0.25, "hopH": 0.12, "hopMs": 900, "easeInMs": 250 },
+  "pose": {
+    "armRaise": 1.9,
+    "armSplay": 0.2,
+    "headUp": 0.25,
+    "hopH": 0.12,
+    "hopMs": 900,
+    "easeInMs": 250
+  },
   "_note": "easeInMs, centreLift (m above the floor) and behindPip (m north of Pip) are constants in the prototype code, not panel values; crane and push use an ease-out cubic",
-  "rays": { "raySize": 5.5, "rayGain": 0.55, "raySpinS": 40, "glowGain": 2.4, "centreLift": 0.9, "behindPip": 0.6 }
+  "rays": {
+    "raySize": 5.5,
+    "rayGain": 0.55,
+    "raySpinS": 40,
+    "glowGain": 2.4,
+    "centreLift": 0.9,
+    "behindPip": 0.6
+  }
 }
 ```
 

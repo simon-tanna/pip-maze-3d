@@ -27,16 +27,16 @@ Instrumentation patch (not committed): `/private/tmp/claude-501/s/344545910454/s
 
 Navigation → first `playing`, median of three warm reloads, per block (ms):
 
-| block order | cap | reloads (ms) | median |
-|---|---|---|---|
-| 1 | 1 | 1392, 1407, 1382 | 1392 |
-| 2 | 7 | 1396, 1389, 1390 | 1390 |
-| 3 | 7 | 1403, 1406, 965 | 1403 |
-| 4 | 1 | 1397, 1385, 1395 | 1395 |
-| 5 | 1 | 1384, 1387, 1400 | 1387 |
-| 6 | 7 | 1392, 892, 941 | 941 |
-| 7 | 7 | 1382, 1395, 854 | 1382 |
-| 8 | 1 | 1392, 1431, 1455 | 1431 |
+| block order | cap | reloads (ms)     | median |
+| ----------- | --- | ---------------- | ------ |
+| 1           | 1   | 1392, 1407, 1382 | 1392   |
+| 2           | 7   | 1396, 1389, 1390 | 1390   |
+| 3           | 7   | 1403, 1406, 965  | 1403   |
+| 4           | 1   | 1397, 1385, 1395 | 1395   |
+| 5           | 1   | 1384, 1387, 1400 | 1387   |
+| 6           | 7   | 1392, 892, 941   | 941    |
+| 7           | 7   | 1382, 1395, 854  | 1382   |
+| 8           | 1   | 1392, 1431, 1455 | 1431   |
 
 Load average over the run: 3.09 → 2.37 (1-min). No measurable difference: both cluster at ~1385–1405 ms. Loads are
 bimodal; 4 of 12 cap-7 reloads landed at 854–965 ms and none of the cap-1 reloads did. This looks like quantisation
@@ -44,6 +44,7 @@ in some later boot stage (a timer, rAF or transition boundary), not mummy work, 
 at cap 7 (see below). I did not chase it.
 
 Mummy `Promise.all` inside boot (concurrent with the other loads), ms, 12 reloads each:
+
 - cap 1: 45.8, 48.6, 49.4, 53.8, 50.0, 50.5, 52.9, 52.1, 53.4, 52.0, 49.1, 59.3 (median ~51)
 - cap 7: 50.9, 48.5, 53.4, 49.1, 52.0, 52.6, 51.5, 52.8, 48.8, 52.9, 51.6, 50.0 (median ~51.5)
 
@@ -52,6 +53,7 @@ Mummy `Promise.all` inside boot (concurrent with the other loads), ms, 12 reload
 `compileAsync` (precompile) duration: cap 1 190–222 ms, cap 7 140–215 ms (no difference).
 
 Isolated (8 warm reloads, load avg 2.95–3.11), `mummy.glb` = 2,596,752 bytes:
+
 - fetch + arrayBuffer (HTTP-cached): 3.5–10.0 ms
 - `parseAsync`: 15.3–21.8 ms
 - each `instantiateCharacter` (SkeletonUtils.clone) on a parsed glTF: 0.0–0.3 ms (at the timer's resolution)
@@ -75,10 +77,10 @@ time to boot, which is below the run-to-run noise in navigation → playing.
 
 ## 3. Memory and skeletons (`renderer.info.memory` after boot, level 0)
 
-| cap | geometries | textures |
-|---|---|---|
-| 1 | 85 (78 at level 4) | 49 |
-| 7 | 91 (84 at level 4) | 85 |
+| cap | geometries         | textures |
+| --- | ------------------ | -------- |
+| 1   | 85 (78 at level 4) | 49       |
+| 7   | 91 (84 at level 4) | 85       |
 
 - +1 geometry per extra slot: the blob `PlaneGeometry`. The skinned geometries are shared between clones.
 - +6 textures per extra slot: bone textures. Each mummy instance has **6 SkinnedMeshes, each with its own Skeleton and
@@ -92,10 +94,10 @@ time to boot, which is below the run-to-run noise in navigation → playing.
 ## Frame time on appearance (uncapped rAF gaps, ms)
 
 | cap, n | baseline median / worst | first 5 frames after show | median / worst over 180 | frames > 15 ms in 180 (1st show / 2nd show) |
-|---|---|---|---|---|
-| 7, 1 | 8.8–8.9 / 17–26 | ~9, 9, 9, 9, 26 | 8.9–9.0 / 26.2–26.7 | 7 / 10 |
-| 1, 1 | 8.8–8.9 / 17–26 | ~9 each | 9.0 / 25.9–26.8 | 7 / 10 |
-| 7, 7 | 8.8–8.9 / 17–26 | 26, 18, 18, 18, 18 | 9.2–9.4 / 34.9–35.5 | 22–25 / 22–25 |
+| ------ | ----------------------- | ------------------------- | ----------------------- | ------------------------------------------- |
+| 7, 1   | 8.8–8.9 / 17–26         | ~9, 9, 9, 9, 26           | 8.9–9.0 / 26.2–26.7     | 7 / 10                                      |
+| 1, 1   | 8.8–8.9 / 17–26         | ~9 each                   | 9.0 / 25.9–26.8         | 7 / 10                                      |
+| 7, 7   | 8.8–8.9 / 17–26         | 26, 18, 18, 18, 18        | 9.2–9.4 / 34.9–35.5     | 22–25 / 22–25                               |
 
 - Cap 7 with 1 shown behaves like cap 1. Hidden slots cost nothing measurable per frame.
 - With 7 shown there is a burst of slow frames: the first frame is ~26 ms, then ~25 frames run at 17–35 ms (about 0.5 s), then
