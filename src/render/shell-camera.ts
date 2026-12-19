@@ -10,14 +10,14 @@
  * `performance.now`, so `pause()`/`advance()` drive it and a move ends exactly when its state
  * does.
  *
- * Ticket 11 fills the title shot (`player`, `title`, and an `entering` that leads to
- * either) and the crane (`descending`); the push-in (`win`, `closing`) comes in ticket 12.
- * Every other state has no move, so the rig's pose stands.
+ * Ticket 07 laid the plumbing. The title shot (`player`, `title`, and an `entering` that
+ * leads to either) and the crane (`descending`) are ticket 11's; the push-in (`win`,
+ * `closing`) is ticket 12's. Every other state has no move, so the rig's pose stands.
  */
 import type { PerspectiveCamera } from 'three';
+import { look } from './look';
 import type { WorldXZ } from '@core/grid';
 import type { EntersTo, MachineState } from '@game/state';
-import { look } from '@render/look';
 
 /** A world point, m. */
 export interface Point3 {
@@ -51,6 +51,19 @@ export interface CameraPose {
 /** One state's move: a pose, or null for "no override" (the rig's pose stands). */
 export type ShellMove = (shot: ShellShot) => CameraPose | null;
 
+/** The moves, by state. */
+export type ShellMoves = Partial<Record<MachineState, ShellMove>>;
+
+/** Ease-out cubic over `u` in [0, 1] (clamped). */
+function easeOut(u: number): number {
+  const k = Math.min(1, Math.max(0, u));
+  return 1 - (1 - k) ** 3;
+}
+
+function lerp3(a: Point3, b: Point3, k: number): Point3 {
+  return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k };
+}
+
 /** The title shot's and the crane's values (`look.shell`). */
 export interface TitleLook {
   titleUp: number;
@@ -59,15 +72,6 @@ export interface TitleLook {
   titleDrift: number;
   titleDriftS: number;
   craneMs: number;
-}
-
-/** Ease-out cubic over [0, 1], clamped. */
-function easeOut(u: number): number {
-  return 1 - (1 - Math.min(Math.max(u, 0), 1)) ** 3;
-}
-
-function lerp(a: number, b: number, u: number): number {
-  return a + (b - a) * u;
 }
 
 /**
@@ -100,32 +104,74 @@ export function cranePose(shot: ShellShot, s: TitleLook): CameraPose {
   if (shot.reduced || s.craneMs <= 0) return to;
   const u = easeOut((shot.t - shot.sinceMs) / s.craneMs);
   const from = titlePose({ ...shot, t: shot.sinceMs }, s);
-  const mix = (a: Point3, b: Point3): Point3 => ({
-    x: lerp(a.x, b.x, u),
-    y: lerp(a.y, b.y, u),
-    z: lerp(a.z, b.z, u),
-  });
-  return { position: mix(from.position, to.position), target: mix(from.target, to.target) };
+  return {
+    position: lerp3(from.position, to.position, u),
+    target: lerp3(from.target, to.target, u),
+  };
 }
 
-/** The title shot's move (ticket 11): live `look.shell`, so panel edits show at once. */
+/**
+ * The push-in's pose `elapsedMs` into the Win (spec: Camera → Push-in): from `from` (the
+ * rig's pose as the Win began) to `pushBack` m south of and `pushUp` m over the hero,
+ * looking at `pushLookY` over it, with an ease-out cubic over `pushMs`. A cut under reduced
+ * motion. Steep, near overhead, because a lower one is blocked by the corridor walls at a
+ * dead-end chest. The FOV stays the rig's.
+ */
+export function pushPose(
+  from: CameraPose,
+  hero: WorldXZ,
+  elapsedMs: number,
+  reduced: boolean,
+): CameraPose {
+  const s = look.shell;
+  const k = reduced || s.pushMs <= 0 ? 1 : easeOut(elapsedMs / s.pushMs);
+  const position = { x: hero.x, y: s.pushUp, z: hero.z + s.pushBack };
+  const target = { x: hero.x, y: s.pushLookY, z: hero.z };
+  return { position: lerp3(from.position, position, k), target: lerp3(from.target, target, k) };
+}
+
+/**
+ * The push-in as a move for `win` and `closing`. It captures the rig's pose once, on the
+ * Win's first frame (the chest shake has ended by then, so the pose is still), and times
+ * the push from the Win's start, so a key mid-push lets it run on through `closing`.
+ */
+function pushIn(): ShellMove {
+  let since: number | null = null;
+  let from: CameraPose | null = null;
+  return (shot) => {
+    if (!from || (shot.state === 'win' && shot.sinceMs !== since)) {
+      since = shot.sinceMs;
+      const { position, focus } = shot.rig;
+      from = {
+        position: { x: position.x, y: position.y, z: position.z }, // a copy: it's the camera's own
+        target: { x: focus.x, y: 0, z: focus.z },
+      };
+    }
+    return pushPose(from, shot.hero, shot.t - (since ?? shot.sinceMs), shot.reduced);
+  };
+}
+
+/** The title shot as a move (ticket 11): live `look.shell`, so panel edits show at once. */
 const titleMove: ShellMove = (shot) => titlePose(shot, look.shell);
 
-/** The moves, by state. */
-const MOVES: Partial<Record<MachineState, ShellMove>> = {
-  // Ticket 11: the title shot and the crane.
-  player: titleMove,
-  title: titleMove,
-  entering: (shot) =>
-    shot.entersTo === 'player' || shot.entersTo === 'title' ? titleMove(shot) : null,
-  descending: (shot) => cranePose(shot, look.shell),
-};
+/** One camera's moves. A move may keep state (the push-in's capture), so each camera has its own. */
+export function shellMoves(): ShellMoves {
+  const push = pushIn();
+  return {
+    // Ticket 11: the title shot and the crane.
+    player: titleMove,
+    title: titleMove,
+    entering: (shot) =>
+      shot.entersTo === 'player' || shot.entersTo === 'title' ? titleMove(shot) : null,
+    descending: (shot) => cranePose(shot, look.shell),
+    // Ticket 12: the push-in.
+    win: push,
+    closing: push,
+  };
+}
 
 /** The pose the shell camera wants for `shot`, or null when the rig's pose stands. */
-export function shellPose(
-  shot: ShellShot,
-  moves: Partial<Record<MachineState, ShellMove>> = MOVES,
-): CameraPose | null {
+export function shellPose(shot: ShellShot, moves: ShellMoves = shellMoves()): CameraPose | null {
   return moves[shot.state]?.(shot) ?? null;
 }
 
@@ -142,7 +188,7 @@ export interface ShellCamera {
 
 export function createShellCamera(
   camera: PerspectiveCamera,
-  moves: Partial<Record<MachineState, ShellMove>> = MOVES,
+  moves: ShellMoves = shellMoves(),
 ): ShellCamera {
   let overriding = false;
   return {

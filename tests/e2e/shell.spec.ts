@@ -127,10 +127,20 @@ test('boot → Player → Title → crane → play; the Final Win returns to the
   expect(await hudShown(game)).toBe(true);
   await expectBaseline(game);
 
-  // Level 0 to its chest, its Win, and level 1.
+  // Level 0 to its chest, its Win (ticket 12's copy, its prompt up through the 200 ms lock),
+  // and level 1.
   expect(await game.walk(routeMoves(LEVEL_0), { frames: 'last' })).toMatchObject({
     machine: 'leaving',
   });
+  await tickUntil(game, 'win');
+  await game.advance(0);
+  await expect(win).toBeVisible();
+  await expect(win).toHaveAttribute('data-final', 'false');
+  await expect(win.locator('[data-win="headline"]')).toHaveText('CHAMBER 1 CLEARED');
+  await expect(win.locator('[data-win="subline"]')).toHaveText('You found the treasure!');
+  await expect(win.locator('[data-win="tally"]')).toBeHidden();
+  await expect(win.locator('[data-win="prompt"]')).toHaveText('PRESS ANY KEY TO CONTINUE');
+  await expect(win.locator('[data-win="prompt"]')).toBeVisible();
   await game.continueWin();
   expect(await tickUntil(game, 'playing')).toMatchObject({ levelIndex: 1, tile: LEVEL_1.start });
   await expectBaseline(game);
@@ -141,7 +151,12 @@ test('boot → Player → Title → crane → play; the Final Win returns to the
   });
   await tickUntil(game, 'win');
   expect(await game.snapshot()).toMatchObject({ final: true });
+  await game.advance(1000); // past the Final Win's lock
   await expect(win).toBeVisible();
+  await expect(win.locator('[data-win="headline"]')).toHaveText('THE TEMPLE IS YOURS');
+  // A coin on each level, the guest's whole balance.
+  await expect(win.locator('[data-win="tally"]')).toHaveText('2 GOLD THIS RUN · 2 GOLD TOTAL');
+  await expect(win.locator('[data-win="prompt"]')).toHaveText('PRESS ANY KEY TO PLAY AGAIN');
   await game.continueWin();
   const back = await tickUntil(game, 'title');
   // The new run starts at `descending` (onRunStart): until then the count is the last run's.

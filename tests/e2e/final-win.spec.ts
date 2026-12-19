@@ -21,6 +21,21 @@ interface FinalWinWindow extends DevGameWindow {
   };
 }
 
+interface Vec3 {
+  toArray(): number[];
+  clone(): Vec3;
+}
+
+/** The handles the push-in's check reads. */
+interface PushWindow extends DevGameWindow {
+  __game: DevGameWindow['__game'] & {
+    camera: { position: Vec3; getWorldDirection(target: Vec3): Vec3 };
+    hero: { position: Vec3 };
+    shellCamera: { overriding: boolean };
+    look: { shell: { pushUp: number; pushBack: number; pushLookY: number } };
+  };
+}
+
 // Fill rate is what SwiftShader pays for: keep the canvas small.
 test.use({ viewport: { width: 640, height: 400 } });
 
@@ -90,6 +105,15 @@ test('level 4’s chest is the Final Win: locked for 1 s, then a key rebuilds th
   await game.advance(0); // draw the Win
   await expect(screen).toBeVisible();
   await expect(screen).toHaveAttribute('data-final', 'true');
+  // Ticket 12: the Final Win's copy and the run's tally (the dev guest's balance is this run's
+  // gold, on a fresh boot). Its prompt waits for the lock.
+  await expect(screen.locator('[data-win="headline"]')).toHaveText('THE TEMPLE IS YOURS');
+  await expect(screen.locator('[data-win="subline"]')).toHaveText('Every chamber cleared.');
+  await expect(screen.locator('[data-win="tally"]')).toHaveText(
+    `${coins} GOLD THIS RUN · ${coins} GOLD TOTAL`,
+  );
+  const prompt = screen.locator('[data-win="prompt"]');
+  await expect(prompt).toBeHidden();
 
   // A key inside the lock does nothing, and uses nothing up.
   expect(await pressEnter(game)).toMatchObject({ machine: 'win', winLocked: true });
@@ -97,10 +121,37 @@ test('level 4’s chest is the Final Win: locked for 1 s, then a key rebuilds th
     (window as unknown as DevGameWindow).__game.sim.advance(ms, { render: false });
   }, 59 * TICK_MS); // tick 59: 983 ms
   expect(await pressEnter(game)).toMatchObject({ machine: 'win', winLocked: true });
+  await game.advance(0);
+  await expect(prompt).toBeHidden();
   await game.advance(1); // tick 60: 1000 ms
   const unlocked = await game.snapshot();
   expect(unlocked).toMatchObject({ machine: 'win', winLocked: false });
   expect(unlocked.simMs - unlocked.stateSinceMs).toBeCloseTo(1000, 6);
+  await expect(prompt).toBeVisible();
+  await expect(prompt).toHaveText('PRESS ANY KEY TO PLAY AGAIN');
+
+  // The push-in has ended (pushMs < 1 s): the camera stands over Pip, looking down at him.
+  const shot = await page.evaluate(() => {
+    const g = (window as unknown as PushWindow).__game;
+    const dir = g.camera.getWorldDirection(g.camera.position.clone());
+    return {
+      camera: g.camera.position.toArray(),
+      forward: dir.toArray(),
+      hero: g.hero.position.toArray(),
+      overriding: g.shellCamera.overriding,
+      s: g.look.shell,
+    };
+  });
+  const [hx = NaN, , hz = NaN] = shot.hero;
+  const { pushUp, pushBack, pushLookY } = shot.s;
+  expect(shot.overriding).toBe(true);
+  expect(shot.camera[0]).toBeCloseTo(hx, 6);
+  expect(shot.camera[1]).toBeCloseTo(pushUp, 6);
+  expect(shot.camera[2]).toBeCloseTo(hz + pushBack, 6);
+  const len = Math.hypot(pushLookY - pushUp, pushBack);
+  expect(shot.forward[0]).toBeCloseTo(0, 6);
+  expect(shot.forward[1]).toBeCloseTo((pushLookY - pushUp) / len, 6);
+  expect(shot.forward[2]).toBeCloseTo(-pushBack / len, 6);
 
   // A key after the lock closes the iris on the chest, and the arrows never walk.
   const closing = await game.continueWin();

@@ -19,6 +19,7 @@ import { createSpikesView } from '@render/spikes';
 import { SPIKE_MODEL } from '@render/spike-kit';
 import { createCameraRig } from '@render/camera-rig';
 import { createShellCamera } from '@render/shell-camera';
+import { createWinRays } from '@render/win-rays';
 import type { ShellShot } from '@render/shell-camera';
 import { createChamberView } from '@render/chamber';
 import { CHAMBER_KIT } from '@render/chamber-kit';
@@ -302,6 +303,9 @@ async function boot(shell: Shell): Promise<void> {
   const cameraRig = createCameraRig(camera);
   // Writes over the rig's pose in the shell's states (the title shot, the crane).
   const shellCamera = createShellCamera(camera);
+  // Gold rays behind Pip on a Win, fire on the Final Win (ticket 13).
+  const winRays = createWinRays();
+  scene.add(winRays.group);
 
   const hud = createHud({
     root: hudLayer,
@@ -426,6 +430,15 @@ async function boot(shell: Shell): Promise<void> {
     shellShot.rig.focus = cameraRig.focus;
     shellShot.reduced = reducedMotion.matches;
     shellCamera.update(shellShot);
+    winRays.update({
+      state: machine.state,
+      final: director.final,
+      timeMs,
+      hero: h.position,
+      cameraQuaternion: camera.quaternion,
+      reduced: reducedMotion.matches,
+    });
+    if (win.visible) win.setLocked(director.winLocked); // the Final Win's prompt waits for it
     scene.environmentIntensity = look.lights.envIntensity;
     chamber.update();
     decor.update();
@@ -519,8 +532,17 @@ async function boot(shell: Shell): Promise<void> {
       titleScreen.show();
     } else if (to === 'descending') {
       titleScreen.leave(); // the text fades as the crane starts
-    } else if (to === 'win') win.show({ final: director.final });
-    else if (to === 'closing') win.hide();
+    } else if (to === 'win') {
+      win.show({
+        final: director.final,
+        levelIndex: director.levelIndex,
+        runCoins: tally.coins,
+        balance: balance(),
+        locked: director.winLocked,
+        timing: look.shell,
+        reduced: reducedMotion.matches,
+      });
+    } else if (to === 'closing') win.hide();
     else if (to === 'building') screens.hide();
     else if (to === 'failed') {
       playerScreen.hide();
@@ -621,6 +643,7 @@ async function boot(shell: Shell): Promise<void> {
         damageFlash,
         cameraRig,
         shellCamera,
+        winRays,
         /** The active player's `player-db` (the dev guest's in-memory db until ticket 10). */
         players,
         /** The shell's screen state (tickets 10–12 fill in focus and error). */
