@@ -151,8 +151,9 @@ export function levelSeed(base: number, i: number): number {
   return s;
 }
 
-// Difficulty config for each of the 9 levels (index 0–8). Index ≥ 3 adds a
-// second key, so level 4 eases off slightly to absorb the longer route.
+// Difficulty config for each level. Index 0–8 are v2's nine; index ≥ 3 adds a
+// second key, so level 4 eases off slightly to absorb the longer route. Index 9–10
+// extend the sequence past v2's (ADR 0006).
 export const LEVEL_CONFIGS: readonly LevelConfig[] = [
   {
     loopFactor: 0.3,
@@ -243,6 +244,28 @@ export const LEVEL_CONFIGS: readonly LevelConfig[] = [
     patrolRange: [5, 6],
     targetCrit: 85,
     targetDensity: 1.9,
+  },
+  // Provisional (ADR 0006): levels 9–10 are kept or retuned by the levels 8 → 9 → 10
+  // playtest (M3 ticket 16); ticket 17 then drops this comment and pins their fixture.
+  {
+    loopFactor: 0.09,
+    trapCount: 27,
+    mummies: 6,
+    rooms: 4,
+    trapTypes: ['flame', 'blade', 'spike', 'mummy'],
+    patrolRange: [5, 6],
+    targetCrit: 89,
+    targetDensity: 1.98,
+  },
+  {
+    loopFactor: 0.08,
+    trapCount: 29,
+    mummies: 7,
+    rooms: 5,
+    trapTypes: ['flame', 'blade', 'spike', 'mummy'],
+    patrolRange: [6, 7],
+    targetCrit: 94,
+    targetDensity: 2.05,
   },
 ];
 
@@ -958,7 +981,7 @@ export interface GenerationTrace {
  * candidates from consecutive seeds and keeps the one closest to the level's
  * targets, then runs the wall spike pass (`addWallSpikes`) on it with the level
  * seed. Without wall spikes, the level is v2's. Pure and deterministic per
- * (levelIndex, seed, configs). `configs` defaults to `LEVEL_CONFIGS` (v2's 0–8); a
+ * (levelIndex, seed, configs). `configs` defaults to `LEVEL_CONFIGS`; a
  * list that extends it leaves every earlier index unchanged, because a level reads
  * only its own config and level 0's (the last fallback).
  */
