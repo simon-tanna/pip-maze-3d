@@ -141,3 +141,59 @@ describe('hero view: clips on simulation time', () => {
     expect(lights).toEqual([]);
   });
 });
+
+describe('hero view: the Win (win and closing)', () => {
+  const WIN_FADE = look.shell.winCrossfadeMs;
+
+  it('crossfades from idle to win over winCrossfadeMs', () => {
+    const hero = pip();
+    hero.update(at(0));
+    hero.update(at(100, { winning: true }));
+    expect(hero.anim().clip).toBe('win');
+    hero.update(at(100 + WIN_FADE / 2, { winning: true }));
+    const mid = hero.anim();
+    expect(mid.winWeight).toBeCloseTo(0.5, 2);
+    expect(mid.idleWeight).toBeCloseTo(0.5, 2);
+    hero.update(at(100 + WIN_FADE + 1, { winning: true }));
+    expect(hero.anim()).toMatchObject({ clip: 'win', idleWeight: 0, winWeight: 1 });
+  });
+
+  it('turns to face south (render only), whatever the sim facing, and back after', () => {
+    const hero = pip();
+    hero.update(at(0, { facing: 'north' }));
+    hero.update(at(100, { facing: 'north', winning: true }));
+    hero.update(at(100 + T, { facing: 'north', winning: true }));
+    expect(diff(hero.object.rotation.y, facingYaw('south'))).toBeCloseTo(0, 9);
+    hero.update(at(1000, { facing: 'north', winning: true }));
+    expect(diff(hero.object.rotation.y, facingYaw('south'))).toBeCloseTo(0, 9);
+    // The next level: the sim's facing again.
+    hero.update(at(2000, { facing: 'east' }));
+    hero.update(at(2000 + T, { facing: 'east' }));
+    expect(diff(hero.object.rotation.y, facingYaw('east'))).toBeCloseTo(0, 9);
+  });
+
+  it('plays the clip on simulation time', () => {
+    const hero = pip();
+    hero.update(at(0));
+    hero.update(at(100, { winning: true }));
+    hero.update(at(400, { winning: true }));
+    expect(hero.anim().winTime).toBeCloseTo(0.3, 6);
+  });
+
+  it('snaps to frame 0 of win and holds it under reduced motion', () => {
+    const hero = createHeroView(instantiateCharacter(gltf), { reducedMotion: () => true });
+    hero.update(at(0));
+    hero.update(at(100, { winning: true }));
+    expect(hero.anim()).toMatchObject({ clip: 'win', idleWeight: 0, winWeight: 1, winTime: 0 });
+    for (let t = 110; t <= 2000; t += 50) hero.update(at(t, { winning: true }));
+    expect(hero.anim()).toMatchObject({ clip: 'win', idleWeight: 0, winWeight: 1, winTime: 0 });
+  });
+
+  it('idles at once on the next level, with no crossfade out of win', () => {
+    const hero = pip();
+    hero.update(at(0));
+    for (let t = 100; t <= 1500; t += 50) hero.update(at(t, { winning: true }));
+    hero.update(at(1600));
+    expect(hero.anim()).toMatchObject({ clip: 'idle', idleWeight: 1, winWeight: 0 });
+  });
+});

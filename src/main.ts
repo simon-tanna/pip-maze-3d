@@ -414,6 +414,7 @@ async function boot(shell: Shell): Promise<void> {
   const sync = (alpha: number) => {
     const h = heroFrame(sim, alpha);
     const { timeMs } = h;
+    h.winning = machine.state === 'win' || machine.state === 'closing'; // Pip faces south, `win`
     hero.update(h);
     const chestShake = pickups.shake(timeMs);
     const deathShake = fx.shake(timeMs);
