@@ -68,6 +68,7 @@ test('empty storage → name entry; errors; a new profile with 10 gold; gold per
   await game.advance(0);
   await expect(screen).toBeHidden();
   await expect(page.locator('[data-screen="title"]')).toBeVisible();
+  await expect(page.locator('[data-screen="title"] .shell-player')).toHaveText('Ana · 10 GOLD');
   expect(await shell(game)).toMatchObject({ screen: 'title', player: 'Ana', balance: 10 });
 
   // Into play; a coin banks into the profile. The HUD's name tag and balance.

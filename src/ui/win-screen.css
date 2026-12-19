@@ -1,30 +1,54 @@
-/* The stand-in Win screen: its state name and prompt in a lower third (ticket 12 replaces it). */
-.win-screen {
-  position: fixed;
-  inset: auto 0 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 0 0 8vh;
-  color: var(--cream);
-  font-family: var(--font-body);
-  text-align: center;
-  pointer-events: none;
+/*
+ * The Win and the Final Win (ticket 12): the copy in the shell frame's lower third, after
+ * variant C of `src/prototype-shell/shell.css` on `prototype/shell-look` (`.ps-head`,
+ * `.ps-headline`, `.ps-sub`, `.ps-bottom`). Colours are palette variables only.
+ */
+.win-head {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 13%;
 }
 
-.win-screen[hidden] {
-  display: none;
-}
-
-.win-screen-title {
+.win-headline {
   font-family: var(--font-display);
-  font-size: 44px;
-  letter-spacing: 0.04em;
+  font-size: 42px;
+  color: var(--gold-light);
+  text-shadow:
+    0 4px 0 var(--ink),
+    0 0 20px var(--ink);
+}
+
+/* The Final Win's headline: SAND, smaller than an ordinary one (the prototype's 44 of 50). */
+.shell[data-final='true'] .win-headline {
+  font-size: 37px;
   color: var(--sand);
 }
 
-.win-screen-prompt {
-  font-size: 20px;
-  color: var(--stone-light);
+.win-subline {
+  margin-top: 10px;
+  font-size: 22px;
+  color: var(--cream);
+}
+
+.win-tally {
+  margin-top: 10px;
+  font-family: var(--font-display);
+  font-size: 18px;
+  letter-spacing: 0.1em;
+  color: var(--gold-light);
+  text-shadow: 0 2px 0 var(--ink);
+}
+
+.win-tally[hidden],
+.win-prompt[hidden] {
+  display: none;
+}
+
+.win-prompt {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 5%;
+  margin-top: 0;
 }

@@ -156,6 +156,24 @@
   color: var(--cream);
 }
 
+/* The Title: v2's bio, then the active player's `Name · N GOLD` in GOLD_LIGHT. */
+.shell-bio {
+  font-size: 17px;
+  line-height: 1.35;
+  color: var(--stone-light);
+}
+
+.shell-player {
+  font-size: 18px;
+  color: var(--gold-light);
+}
+
+/* The Title's text fade on Enter (`look.shell.textFadeMs`; instant under reduced motion). */
+.shell[data-leaving='true'] {
+  opacity: 0;
+  transition: opacity var(--shell-fade-ms, 260ms) ease-out;
+}
+
 /* The prompt pulse: to `look.shell.pulseMin` over `pulseMs` and back, off under reduced motion. */
 .shell-prompt {
   margin-top: 10px;
