@@ -10,14 +10,14 @@
  * `performance.now`, so `pause()`/`advance()` drive it and a move ends exactly when its state
  * does.
  *
- * Ticket 07 laid the plumbing. The push-in (`win`, `closing`) is ticket 12's; the title shot
- * (`player`, `title`, and an `entering` that leads to either) and the crane (`descending`)
- * are ticket 11's. Every other state has no move, so the rig's pose stands.
+ * Ticket 07 laid the plumbing. The title shot (`player`, `title`, and an `entering` that
+ * leads to either) and the crane (`descending`) are ticket 11's; the push-in (`win`,
+ * `closing`) is ticket 12's. Every other state has no move, so the rig's pose stands.
  */
 import type { PerspectiveCamera } from 'three';
 import { look } from './look';
 import type { WorldXZ } from '@core/grid';
-import type { MachineState } from '@game/state';
+import type { EntersTo, MachineState } from '@game/state';
 
 /** A world point, m. */
 export interface Point3 {
@@ -37,6 +37,8 @@ export interface ShellShot {
   hero: WorldXZ;
   /** The chase rig's pose this frame: its camera position and the focus it looks at. */
   rig: { position: Point3; focus: WorldXZ };
+  /** Where an `entering` leads (the director's `entersTo`; null outside `entering`). */
+  entersTo: EntersTo | null;
   reduced: boolean;
 }
 
@@ -60,6 +62,52 @@ function easeOut(u: number): number {
 
 function lerp3(a: Point3, b: Point3, k: number): Point3 {
   return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k };
+}
+
+/** The title shot's and the crane's values (`look.shell`). */
+export interface TitleLook {
+  titleUp: number;
+  titleBack: number;
+  titleSide: number;
+  titleDrift: number;
+  titleDriftS: number;
+  craneMs: number;
+}
+
+/**
+ * The title shot: high, south and west of Pip so Pip sits right of the text column,
+ * drifting sideways on a sine of sim time (none under reduced motion). The target drifts
+ * half as far, a metre north of Pip on the floor.
+ */
+export function titlePose(shot: ShellShot, s: TitleLook): CameraPose {
+  const drift = shot.reduced
+    ? 0
+    : s.titleDrift * Math.sin((2 * Math.PI * (shot.t / 1000)) / s.titleDriftS);
+  const x = shot.hero.x - s.titleSide;
+  return {
+    position: { x: x + drift, y: s.titleUp, z: shot.hero.z + s.titleBack },
+    target: { x: x + drift / 2, y: 0, z: shot.hero.z - 1 },
+  };
+}
+
+/**
+ * The crane (`descending`): from the title shot as `descending` began (Pip stands still in
+ * the shell, so that pose is fixed from the state's start) to the rig's pose, position and
+ * target both (its camera position; its focus on the floor), ease-out cubic over `craneMs`.
+ * It cuts under reduced motion.
+ */
+export function cranePose(shot: ShellShot, s: TitleLook): CameraPose {
+  const to: CameraPose = {
+    position: { ...shot.rig.position },
+    target: { x: shot.rig.focus.x, y: 0, z: shot.rig.focus.z },
+  };
+  if (shot.reduced || s.craneMs <= 0) return to;
+  const u = easeOut((shot.t - shot.sinceMs) / s.craneMs);
+  const from = titlePose({ ...shot, t: shot.sinceMs }, s);
+  return {
+    position: lerp3(from.position, to.position, u),
+    target: lerp3(from.target, to.target, u),
+  };
 }
 
 /**
@@ -103,10 +151,23 @@ function pushIn(): ShellMove {
   };
 }
 
+/** The title shot as a move (ticket 11): live `look.shell`, so panel edits show at once. */
+const titleMove: ShellMove = (shot) => titlePose(shot, look.shell);
+
 /** One camera's moves. A move may keep state (the push-in's capture), so each camera has its own. */
 export function shellMoves(): ShellMoves {
   const push = pushIn();
-  return { win: push, closing: push };
+  return {
+    // Ticket 11: the title shot and the crane.
+    player: titleMove,
+    title: titleMove,
+    entering: (shot) =>
+      shot.entersTo === 'player' || shot.entersTo === 'title' ? titleMove(shot) : null,
+    descending: (shot) => cranePose(shot, look.shell),
+    // Ticket 12: the push-in.
+    win: push,
+    closing: push,
+  };
 }
 
 /** The pose the shell camera wants for `shot`, or null when the rig's pose stands. */
