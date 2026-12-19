@@ -6,7 +6,8 @@
  * `title`, reading the player when it shows (after `confirmPlayer`'s commit). Enter or
  * Space descends (the director refuses inside its lock); nothing goes back to the Player
  * screen (v2). On `descending` the text fades over `textFadeMs` while the crane starts
- * (instant under reduced motion). DOM only.
+ * (instant under reduced motion), on sim time like the crane: `main.ts` calls `update` each
+ * frame with the render's sim time, so `pause()`/`advance()` step the fade. DOM only.
  */
 import type { ShellKey } from '@game/keyboard';
 import { applyPulse, shellLogo, shellPrompt, shellSection } from './shell-frame';
@@ -30,12 +31,23 @@ export interface TitleScreen {
   show(): void;
   /** Hide at once (a failure, a rebuild). */
   hide(): void;
-  /** Fade the text out over `textFadeMs` as the crane starts, then hide. */
-  leave(): void;
+  /**
+   * Fade the text out over `textFadeMs` from `atMs` (sim ms: the director's `stateSinceMs`
+   * as `descending` begins), then hide. Instant under reduced motion.
+   */
+  leave(atMs: number): void;
+  /** Step the fade to `nowMs` (sim ms, the frame's render time). */
+  update(nowMs: number): void;
   /** A key routed by `bindShellKeys` in `title`. */
   key(event: ShellKey): void;
   /** Shown and not leaving. */
   readonly visible: boolean;
+}
+
+/** The text's opacity `elapsedMs` into a fade of `fadeMs` (linear, 1 → 0). */
+export function textFadeOpacity(elapsedMs: number, fadeMs: number): number {
+  if (fadeMs <= 0) return 0;
+  return Math.min(1, Math.max(0, 1 - elapsedMs / fadeMs));
 }
 
 /** v2's bio, a line each. */
@@ -61,12 +73,12 @@ export function createTitleScreen(root: HTMLElement, opts: TitleScreenOptions): 
   section.append(shellLogo(), info);
   root.append(section);
 
-  let fadeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** When the fade began (sim ms), or null when not leaving. */
+  let leftAt: number | null = null;
   const stopFade = () => {
-    if (fadeTimer !== null) clearTimeout(fadeTimer);
-    fadeTimer = null;
+    leftAt = null;
     delete section.dataset['leaving'];
-    section.style.removeProperty('--shell-fade-ms');
+    section.style.removeProperty('opacity');
   };
   const hide = () => {
     stopFade();
@@ -82,16 +94,20 @@ export function createTitleScreen(root: HTMLElement, opts: TitleScreenOptions): 
       section.hidden = false;
     },
     hide,
-    leave() {
-      if (section.hidden || fadeTimer !== null) return;
-      const ms = opts.reducedMotion() ? 0 : opts.timing.textFadeMs;
-      if (ms <= 0) {
+    leave(atMs) {
+      if (section.hidden || leftAt !== null) return;
+      if (opts.reducedMotion() || opts.timing.textFadeMs <= 0) {
         hide();
         return;
       }
-      section.style.setProperty('--shell-fade-ms', `${ms}ms`);
+      leftAt = atMs;
       section.dataset['leaving'] = 'true';
-      fadeTimer = setTimeout(hide, ms);
+    },
+    update(nowMs) {
+      if (leftAt === null) return;
+      const opacity = textFadeOpacity(nowMs - leftAt, opts.timing.textFadeMs);
+      if (opacity <= 0) hide();
+      else section.style.opacity = String(opacity);
     },
     key(event) {
       const code = event.code;

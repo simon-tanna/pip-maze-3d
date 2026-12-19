@@ -168,20 +168,18 @@
   color: var(--gold-light);
 }
 
-/* The Title's text fade on Enter (`look.shell.textFadeMs`; instant under reduced motion). */
-.shell[data-leaving='true'] {
-  opacity: 0;
-  transition: opacity var(--shell-fade-ms, 260ms) ease-out;
-}
-
-/* The prompt pulse: to `look.shell.pulseMin` over `pulseMs` and back, off under reduced motion. */
+/*
+ * The prompt pulse: to `look.shell.pulseMin` over `pulseMs` and back, off under reduced motion.
+ * No fallbacks: `applyPulse` sets both properties before any screen shows. (The Title's text
+ * fade on Enter is `title-screen.ts`'s, on sim time.)
+ */
 .shell-prompt {
   margin-top: 10px;
   font-family: var(--font-display);
   font-size: 15px;
   letter-spacing: 0.2em;
   color: var(--cream);
-  animation: shell-pulse var(--shell-pulse-ms, 700ms) ease-in-out infinite alternate;
+  animation: shell-pulse var(--shell-pulse-ms) ease-in-out infinite alternate;
 }
 
 .shell[data-reduced='true'] .shell-prompt {
@@ -190,6 +188,6 @@
 
 @keyframes shell-pulse {
   to {
-    opacity: var(--shell-pulse-min, 0.35);
+    opacity: var(--shell-pulse-min);
   }
 }

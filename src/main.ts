@@ -447,6 +447,7 @@ async function boot(shell: Shell): Promise<void> {
       cameraQuaternion: camera.quaternion,
       reduced: reducedMotion.matches,
     });
+    titleScreen.update(timeMs); // the text fade, on sim time
     if (win.visible) win.setLocked(director.winLocked); // the Final Win's prompt waits for it
     scene.environmentIntensity = look.lights.envIntensity;
     chamber.update();
@@ -523,6 +524,8 @@ async function boot(shell: Shell): Promise<void> {
     // A refused call (inside the lock, or outside `player`) runs no commit: nothing written.
     confirm: (commit) => director.confirmPlayer(commit),
     activate: setActivePlayer,
+    // Real time, not sim time, as v2: the error is the field's feedback, and the sim may be
+    // paused (dev `pause()`) while the player types; nothing in the game waits on it.
     now: () => performance.now(),
     timing: look.shell,
     reducedMotion: () => reducedMotion.matches,
@@ -544,7 +547,7 @@ async function boot(shell: Shell): Promise<void> {
       playerScreen.hide();
       titleScreen.show();
     } else if (to === 'descending') {
-      titleScreen.leave(); // the text fades as the crane starts
+      titleScreen.leave(director.stateSinceMs); // the text fades as the crane starts
     } else if (to === 'win') {
       win.show({
         final: director.final,
