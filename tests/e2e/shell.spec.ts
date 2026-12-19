@@ -156,8 +156,8 @@ test('boot → Player → Title → crane → play; the Final Win returns to the
   await game.advance(1000); // past the Final Win's lock
   await expect(win).toBeVisible();
   await expect(win.locator('[data-win="headline"]')).toHaveText('THE TEMPLE IS YOURS');
-  // A coin on each level, the guest's whole balance.
-  await expect(win.locator('[data-win="tally"]')).toHaveText('2 GOLD THIS RUN · 2 GOLD TOTAL');
+  // A coin on each level; the profile's 10 to start, plus the two.
+  await expect(win.locator('[data-win="tally"]')).toHaveText('2 GOLD THIS RUN · 12 GOLD TOTAL');
   await expect(win.locator('[data-win="prompt"]')).toHaveText('PRESS ANY KEY TO PLAY AGAIN');
   await game.continueWin();
   const back = await tickUntil(game, 'title');
