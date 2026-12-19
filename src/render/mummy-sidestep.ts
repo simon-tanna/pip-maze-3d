@@ -8,7 +8,12 @@
  *   `sidestepReach` to 1 at `sidestepTouch` (`bodiesTouch`).
  * - **Who yields.** Rank chase > alert > search > return > patrol: the lower rank takes
  *   `sidestepMax · w`, the higher keeps its true line; equal ranks take half each.
- * - **Side.** Across the yielder's direction of travel, away from the other's centre.
+ * - **Side.** Across the yielder's direction of travel, away from the other's centre; to
+ *   its right when the two are exactly in line (so head-on, each passes on its right). Two
+ *   equal ranks in line one behind the other would both go right: the second goes left.
+ * - **Several pairs.** Offsets sum, clamped to `sidestepMax` (`sidestepChaseMax` for a
+ *   chaser, whose sim position is what kills). The shoulder turn is `sidestepYaw` at a full
+ *   `sidestepMax` step, in proportion.
  *
  * Pure (no three.js): render code feeds it the interpolated sim positions.
  */
@@ -52,9 +57,10 @@ const RANK: Readonly<Record<MummyState, number>> = {
   chase: 4,
 };
 
-/** 0 at `edge0`, 1 at `edge1` (either order), eased. */
-function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+/** A pair's weight at distance `d`: 0 at `reach`, 1 at `touch` and closer, smoothstepped. */
+function weight(d: number, reach: number, touch: number): number {
+  if (d <= touch) return 1;
+  const t = Math.min(1, Math.max(0, (reach - d) / (reach - touch)));
   return t * t * (3 - 2 * t);
 }
 
@@ -68,7 +74,7 @@ export function sidesteps(mummies: readonly SidestepMummy[], tune: SidestepTunab
       if (!a?.live || !b?.live) continue;
       const d = Math.hypot(b.x - a.x, b.z - a.z);
       if (!(d < tune.sidestepReach)) continue;
-      const w = smoothstep(tune.sidestepReach, tune.sidestepTouch, d);
+      const w = weight(d, tune.sidestepReach, tune.sidestepTouch);
       const ra = RANK[a.state];
       const rb = RANK[b.state];
       if (ra !== rb) {
@@ -78,8 +84,8 @@ export function sidesteps(mummies: readonly SidestepMummy[], tune: SidestepTunab
       }
       const half = (tune.sidestepMax * w) / 2;
       const sideA = away(a, b);
-      // Both in line and travelling the same way (one behind the other), each one's right
-      // is the same side: the second takes the other side so they still part.
+      // Both in line: head-on, the flip is b's own right anyway; one behind the other, both
+      // rights are the same side, so b takes the other and they still part.
       const sideB = sideA.inLine && away(b, a).inLine ? flip(sideA) : away(b, a);
       add(out[i], sideA, half);
       add(out[j], sideB, half);
