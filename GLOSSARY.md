@@ -11,6 +11,18 @@ _Avoid_: game, session, playthrough (fine in casual speech)
 **Final Win**: the last level's Win, which ends the run and returns to the Title. It shows the run's gold.
 _Avoid_: victory screen, end card
 
+**Shell**: the screens around play: the Player screen, the Title, the Win and the Final Win. They lie over the live chamber rather than replacing it.
+_Avoid_: menus, UI (too broad)
+
+**Title**: the screen every run starts from, after a profile is chosen and after each Final Win. It shows Pip and the active profile, and descends into the run's first level.
+_Avoid_: main menu, start screen
+
+**Profile**: a saved name with its gold, created or chosen on the Player screen and kept between visits. The active profile is the one whose gold the current run adds to.
+_Avoid_: player (the player is the person at the keyboard), account, save
+
+**Gold**: a profile's balance: every coin it has ever picked up, banked on pickup and never spent. The run's gold is only the coins picked up during the current run.
+_Avoid_: score, money, coins (a coin is the pickup)
+
 **Map**: a level's tile grid. Every tile is floor, wall, start or chest.
 _Avoid_: layout, board
 

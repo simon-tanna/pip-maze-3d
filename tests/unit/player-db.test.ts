@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createPlayerDb, memoryStorage, validateName } from '@game/player-db';
+import { createPlayerDb, memoryStorage, siteStorage, validateName } from '@game/player-db';
 
 describe('createPlayerDb', () => {
   it('adds a player with 10 gold by default and reads it back', () => {
@@ -259,5 +259,25 @@ describe('validateName', () => {
       ok: false,
       error: 'taken',
     });
+  });
+});
+
+describe('siteStorage (the guarded localStorage getter)', () => {
+  it('returns the storage the getter gives, with no warning', () => {
+    const storage = memoryStorage();
+    const warn = vi.fn();
+    expect(siteStorage(() => storage, warn)).toBe(storage);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('falls back to a working memory storage, with one warning, when the getter throws', () => {
+    const warn = vi.fn();
+    const storage = siteStorage(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    }, warn);
+    expect(warn).toHaveBeenCalledTimes(1);
+    const db = createPlayerDb(storage);
+    db.add('Bo');
+    expect(db.get('Bo')).toEqual({ name: 'Bo', coins: 10 });
   });
 });

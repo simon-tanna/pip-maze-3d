@@ -114,6 +114,13 @@ function key(game: GameDriver, code: string) {
   }, code);
 }
 
+/** From empty storage the Player screen opens on name entry: type a name and confirm it. */
+async function newProfile(game: GameDriver, name: string) {
+  await game.page.locator('[data-screen="player"] input').fill(name);
+  await game.page.keyboard.press('Enter');
+  return (await game.snapshot()).machine;
+}
+
 function craneMs(game: GameDriver) {
   return game.page.evaluate(() => (window as unknown as CraneWindow).__game.look.shell.craneMs);
 }
@@ -136,7 +143,7 @@ test('the title shot drifts over Pip, then the crane lands on the rig as descend
   expect(Math.abs(drifted.position.x - first.position.x)).toBeGreaterThan(0.5);
 
   // `title`: the same shot, and the Title's copy.
-  expect(await key(game, 'Enter')).toBe('title');
+  expect(await newProfile(game, 'Ana')).toBe('title');
   await game.advance(0);
   const title = page.locator('[data-screen="title"]');
   await expect(title).toBeVisible();
@@ -147,7 +154,7 @@ test('the title shot drifts over Pip, then the crane lands on the rig as descend
     'Driven by the potential',
     'to get rich.',
   ]);
-  await expect(title.locator('.shell-player')).toHaveText('DEV · 0 GOLD');
+  await expect(title.locator('.shell-player')).toHaveText('Ana · 10 GOLD');
   // In GOLD_LIGHT: the same computed colour as an element painted with `--gold-light`.
   const gold = await page.evaluate(() => {
     const probe = document.createElement('div');
@@ -199,7 +206,7 @@ test('the last frame of the crane is already on the rig’s pose', async ({ game
   await game.boot(LEVEL_0, { shell: true });
   await game.hazardsOff(true);
   await game.advance(200);
-  expect(await key(game, 'Enter')).toBe('title');
+  expect(await newProfile(game, 'Ana')).toBe('title');
   await game.advance(200);
   expect(await key(game, 'Enter')).toBe('descending');
   // One tick short of the end: ease-out cubic leaves (1/54)³ of the way, far under a mm.
@@ -223,7 +230,7 @@ test.describe('reduced motion', () => {
     expectPose(later, later.title);
     expect(later.position.x).toBeCloseTo(first.position.x, 6);
 
-    expect(await key(game, 'Enter')).toBe('title');
+    expect(await newProfile(game, 'Ana')).toBe('title');
     await game.advance(200);
     expect(await key(game, 'Enter')).toBe('descending');
     const title = page.locator('[data-screen="title"]');

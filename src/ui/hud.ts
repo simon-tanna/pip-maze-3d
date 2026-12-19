@@ -4,7 +4,8 @@
  * it never reads the scene and never imports three.js: `project(world)` is injected.
  *
  * - Top-left: the "CHAMBER N" title panel, then the coin panel (the run tally's total).
- * - Top-right: 1 or 2 key slots, empty as an `INK` silhouette at 0.75, filled in gold.
+ * - Top-right: 1 or 2 key slots, empty as an `INK` silhouette at 0.75, filled in gold, and
+ *   left of them v2's name tag: the active profile's name (body font, `CREAM`).
  * - Fly-to: on pickup the world position is projected once; a sprite flies to the target
  *   over `flyMs` (cubic in-out). On landing the coin count updates and pops with a "+1",
  *   or the key slot fills and pops. Reduced motion skips the pops and the "+1", never
@@ -50,6 +51,8 @@ export interface HudOptions {
   reducedMotion(): boolean;
   /** The run tally's coin total at boot. */
   coins: number;
+  /** The name tag at boot (the active profile's name; empty for none). */
+  name?: string;
 }
 
 export interface HudLevel {
@@ -64,6 +67,8 @@ export interface Hud {
   coin(event: { world: WorldXZ; total: number }): void;
   /** Show `n` coins at once, with no flight or pop (a new run resets the figure). */
   setCoins(n: number): void;
+  /** The name tag: the active profile's name. */
+  setName(name: string): void;
   key(event: { world: WorldXZ; index: number }): void;
   keyLost(): void;
   toast(text: string): void;
@@ -106,11 +111,15 @@ export function createHud(opts: HudOptions): Hud {
   coinCount.textContent = String(opts.coins);
   coinPanel.append(coinIcon, coinCount);
   left.append(title, coinPanel);
+  const right = el('div', 'hud-right');
+  const nameTag = el('div', 'hud-name', { 'data-hud': 'name' });
+  nameTag.textContent = opts.name ?? '';
   const keyBar = el('div', 'hud-keys', { 'data-hud': 'keys' });
+  right.append(nameTag, keyBar);
   const toast = el('div', 'hud-toast', { 'data-hud': 'toast', role: 'status' });
   toast.style.opacity = '0';
   const flyers = el('div', 'hud-flyers');
-  root.append(left, keyBar, toast, flyers);
+  root.append(left, right, toast, flyers);
 
   let slots: KeySlots = createKeySlots(0, opts.keys);
   let slotEls: HTMLElement[] = [];
@@ -214,6 +223,9 @@ export function createHud(opts: HudOptions): Hud {
     },
     setCoins(n) {
       coinCount.textContent = String(n);
+    },
+    setName(name) {
+      nameTag.textContent = name;
     },
     key({ world, index }) {
       const id = slots.launch(index);

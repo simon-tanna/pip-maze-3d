@@ -1,7 +1,7 @@
 /**
  * M3 ticket 09: the shell states. With the shell on (no `?shell=off`), a pinned `?last=1`
- * boot lands on the stand-in Player screen, then the stand-in Title, then the crane
- * (`descending`) into play. Arrow keys don't move Pip there, and the HUD hides. Level 0 to
+ * boot lands on the Player screen (name entry, from empty storage: ticket 10), then the
+ * Title, then the crane (`descending`) into play. Arrow keys don't move Pip there, and the HUD hides. Level 0 to
  * its chest, its Win, level 1 to the Final Win, and a key: the pinned level 0 is rebuilt as
  * a new run and the machine stops on the Title, with programs at the post-boot baseline
  * throughout. Walks run under `hazardsOff(true)`.
@@ -16,7 +16,7 @@ interface ShellWindow extends DevGameWindow {
     run: { base: number; level: number; seed: number; pinned: boolean };
     guard: { baseline: Record<string, number> | null; violations: unknown[] };
     renderer: { info: { programs: unknown[] | null } };
-    shell: { screen: string | null; player: string; balance: number };
+    shell: { screen: string | null; player: string | null; balance: number };
     players: { all(): { name: string; coins: number }[] };
   };
 }
@@ -94,7 +94,7 @@ test('boot → Player → Title → crane → play; the Final Win returns to the
   const title = page.locator('[data-screen="title"]');
   const win = page.locator('[data-screen="win"]');
 
-  // data-ready: the machine has just reached `player`, the stand-in up.
+  // data-ready: the machine has just reached `player`, the Player screen up.
   expect(await game.snapshot()).toMatchObject({ machine: 'player', levelIndex: 0 });
   await game.hazardsOff(true);
   await game.advance(0);
@@ -102,15 +102,17 @@ test('boot → Player → Title → crane → play; the Final Win returns to the
   await expect(title).toBeHidden();
   expect(await page.evaluate(() => (window as unknown as ShellWindow).__game.shell)).toMatchObject({
     screen: 'player',
-    player: 'DEV',
+    player: null,
     balance: 0,
   });
   await arrowsInert(game);
   await expectBaseline(game);
 
-  // Enter after the Player lock: the Title.
+  // A new profile (empty storage: name entry), confirmed after the Player lock: the Title.
   await game.advance(200);
-  expect(await key(game, 'Enter')).toMatchObject({ machine: 'title' });
+  await player.locator('input').fill('Ana');
+  await page.keyboard.press('Enter');
+  expect(await game.snapshot()).toMatchObject({ machine: 'title' });
   await game.advance(0);
   await expect(player).toBeHidden();
   await expect(title).toBeVisible();
@@ -154,8 +156,8 @@ test('boot → Player → Title → crane → play; the Final Win returns to the
   await game.advance(1000); // past the Final Win's lock
   await expect(win).toBeVisible();
   await expect(win.locator('[data-win="headline"]')).toHaveText('THE TEMPLE IS YOURS');
-  // A coin on each level, the guest's whole balance.
-  await expect(win.locator('[data-win="tally"]')).toHaveText('2 GOLD THIS RUN · 2 GOLD TOTAL');
+  // A coin on each level; the profile's 10 to start, plus the two.
+  await expect(win.locator('[data-win="tally"]')).toHaveText('2 GOLD THIS RUN · 12 GOLD TOTAL');
   await expect(win.locator('[data-win="prompt"]')).toHaveText('PRESS ANY KEY TO PLAY AGAIN');
   await game.continueWin();
   const back = await tickUntil(game, 'title');
@@ -163,8 +165,8 @@ test('boot → Player → Title → crane → play; the Final Win returns to the
   expect(back).toMatchObject({ levelIndex: 0, tile: LEVEL_0.start, coins: 2 });
   expect(await page.evaluate(() => (window as unknown as ShellWindow).__game.shell)).toMatchObject({
     screen: 'title',
-    player: 'DEV',
-    balance: 2,
+    player: 'Ana',
+    balance: 12,
   });
   await expect(title).toBeVisible();
   await expect(player).toBeHidden();
@@ -182,6 +184,6 @@ test('boot → Player → Title → crane → play; the Final Win returns to the
   await game.advance(200);
   expect(await key(game, 'Space')).toMatchObject({ machine: 'descending', coins: 0 });
   expect(await tickUntil(game, 'playing')).toMatchObject({ levelIndex: 0, coins: 0 });
-  await expect(page.locator('[data-hud="coin-count"]')).toHaveText('2');
+  await expect(page.locator('[data-hud="coin-count"]')).toHaveText('12');
   await expectBaseline(game);
 });

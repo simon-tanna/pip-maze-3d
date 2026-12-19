@@ -63,6 +63,23 @@ export function memoryStorage(): PlayerStorage {
 }
 
 /**
+ * The site's storage, read through `get` (`() => window.localStorage`, whose getter
+ * itself throws when site storage is blocked). On a throw: `memoryStorage()` and one
+ * warning, so boot never fails over storage (M3 spec: The active player).
+ */
+export function siteStorage(
+  get: () => PlayerStorage,
+  warn: (message: string) => void = (m) => console.warn(m),
+): PlayerStorage {
+  try {
+    return get();
+  } catch (error) {
+    warn(`[player-db] site storage unavailable; players won't persist (${String(error)})`);
+    return memoryStorage();
+  }
+}
+
+/**
  * `storage` until it throws on a read or a write (blocked, or a full
  * `localStorage`), then memory for the rest of the session, seeded with what it
  * last read, and one console warning. The failed call is retried on memory.

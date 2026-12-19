@@ -10,7 +10,7 @@ import type { RunStart } from '@core/run-seed';
 import { bindKeyboard, bindShellKeys } from '@game/keyboard';
 import { createFixedLoop } from '@game/loop';
 import { createRunTally, createSim, HIT_STOP } from '@game/sim';
-import { createPlayerDb, memoryStorage } from '@game/player-db';
+import { createPlayerDb, memoryStorage, siteStorage } from '@game/player-db';
 import { createDirector, createGameState, hudVisible } from '@game/state';
 import type { Director, GameState } from '@game/state';
 import { BLADE_MODEL } from '@render/blade-kit';
@@ -242,18 +242,23 @@ async function boot(shell: Shell): Promise<void> {
   screens.hide(); // the iris stays shut until the first chamber is built
 
   const tally = createRunTally();
-  // The active player (spec: The active player). Until ticket 10's Player screen, and always
-  // under `?shell=off`, it's the in-memory dev guest: nothing reaches `localStorage`.
-  const players = createPlayerDb(memoryStorage(), { startingGold: 0 });
+  // The active player (spec: The active player). With the shell on, the profiles live in
+  // `localStorage` (guarded: a blocked storage falls back to memory) and the Player screen
+  // picks one. Under `?shell=off` it's the in-memory dev guest: nothing reaches storage.
   const DEV_GUEST = 'DEV';
-  players.add(DEV_GUEST);
-  let activeName = DEV_GUEST;
+  const players = shellOn
+    ? createPlayerDb(siteStorage(() => window.localStorage))
+    : createPlayerDb(memoryStorage(), { startingGold: 0 });
+  if (!shellOn) players.add(DEV_GUEST);
+  /** None until the Player screen confirms one (with the shell on). */
+  let activeName: string | null = shellOn ? null : DEV_GUEST;
   /** The active player's gold: the HUD's figure and the Final Win's tally (ticket 12). */
-  const balance = () => players.get(activeName)?.coins ?? 0;
+  const balance = () => (activeName === null ? 0 : (players.get(activeName)?.coins ?? 0));
   /** Make `name` the active player (the Player screen's `commit`); the HUD shows its gold. */
   const setActivePlayer = (name: string) => {
     activeName = name;
     players.setActive(name);
+    hud.setName(name);
     hud.setCoins(balance());
   };
   /** Set once the director exists: the sim reads whether the hero is in play from it. */
@@ -315,9 +320,12 @@ async function boot(shell: Shell): Promise<void> {
     timing: look.hud,
     reducedMotion: () => reducedMotion.matches,
     coins: balance(),
+    name: activeName ?? '',
   });
   // Gold banks on pickup: the HUD shows the active player's new balance when the coin lands.
-  sim.on('coin', (e) => hud.coin({ world: e.world, total: players.addCoins(activeName, 1) }));
+  sim.on('coin', (e) =>
+    hud.coin({ world: e.world, total: activeName === null ? 0 : players.addCoins(activeName, 1) }),
+  );
   sim.on('key', (e) => hud.key(e));
   sim.on('keyLost', () => hud.keyLost());
   sim.on('chestLocked', () => hud.toast('Find the key first!'));
@@ -508,18 +516,21 @@ async function boot(shell: Shell): Promise<void> {
 
   live.director = director;
 
-  // The stand-in Player and Title screens (tickets 10 and 11 replace them, keeping these
-  // interfaces). Above the iris: the boot iris opens behind the Player screen.
+  // The Player and Title screens.
+  // Above the iris: the boot iris opens behind the Player screen.
   const playerScreen = createPlayerScreen(overlay, {
-    // The stand-in confirms the dev guest; a refused call (inside the lock) changes nothing.
-    confirm: () => void director.confirmPlayer(() => setActivePlayer(DEV_GUEST)),
+    db: players,
+    // A refused call (inside the lock, or outside `player`) runs no commit: nothing written.
+    confirm: (commit) => director.confirmPlayer(commit),
+    activate: setActivePlayer,
+    now: () => performance.now(),
     timing: look.shell,
     reducedMotion: () => reducedMotion.matches,
   });
   const titleScreen = createTitleScreen(overlay, {
     descend: () => void director.descend(),
     // Read on show, so after `confirmPlayer`'s commit.
-    player: () => ({ name: activeName, gold: balance() }),
+    player: () => ({ name: activeName ?? '', gold: balance() }),
     timing: look.shell,
     reducedMotion: () => reducedMotion.matches,
   });
@@ -527,6 +538,7 @@ async function boot(shell: Shell): Promise<void> {
   machine.onChange((to) => {
     hudLayer.style.visibility = hudVisible(to, director.entersTo) ? '' : 'hidden';
     if (to === 'entering' && director.entersTo === 'player') playerScreen.show();
+    else if (to === 'player') playerScreen.enable();
     else if (to === 'entering' && director.entersTo === 'title') titleScreen.show();
     else if (to === 'title') {
       playerScreen.hide();
@@ -645,9 +657,9 @@ async function boot(shell: Shell): Promise<void> {
         cameraRig,
         shellCamera,
         winRays,
-        /** The active player's `player-db` (the dev guest's in-memory db until ticket 10). */
+        /** The profiles' `player-db` (`localStorage`, or the dev guest's under `?shell=off`). */
         players,
-        /** The shell's screen state (tickets 10–12 fill in focus and error). */
+        /** The shell's screen state; focus and error are the Player screen's (ticket 10). */
         get shell() {
           const screen = playerScreen.visible
             ? 'player'
@@ -656,7 +668,7 @@ async function boot(shell: Shell): Promise<void> {
               : machine.state === 'win'
                 ? 'win'
                 : null;
-          return { screen, player: activeName, balance: balance(), focus: null, error: null };
+          return { screen, player: activeName, balance: balance(), ...playerScreen.state };
         },
         sim: createDevSim(sim, loop, director),
       },
