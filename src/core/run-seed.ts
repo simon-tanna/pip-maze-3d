@@ -45,6 +45,19 @@ function parseLevel(raw: string): number | null {
 }
 
 /**
+ * Dev-only `?shell=off` (M3 spec: Dev bypass): skip the Player and Title screens, so every
+ * `entering` leads straight into play, on the in-memory dev guest. Absent: the shell is on.
+ * Any other value warns and leaves it on. `main.ts` calls it only under
+ * `import.meta.env.DEV`; production always has the shell.
+ */
+export function resolveShell(params: Params): { shell: boolean; warnings: string[] } {
+  const raw = params.get('shell');
+  if (raw === null) return { shell: true, warnings: [] };
+  if (raw === 'off') return { shell: false, warnings: [] };
+  return { shell: true, warnings: [`ignoring ?shell=${raw}: only shell=off is understood`] };
+}
+
+/**
  * Dev-only `?last=N` (0 to `LEVEL_COUNT - 1`): the level whose chest is the Final Win, so
  * a journey can end early (M1's 0 → 1 journeys run with `?last=1`). Absent or
  * invalid leaves `lastLevel` undefined (the director's default, the last level);

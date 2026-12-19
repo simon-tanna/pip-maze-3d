@@ -5,7 +5,9 @@
  *
  * - `snapshot()`: read-only state (hero tile, facing, machine state, level index, level
  *   time, …), plus the director's `stateSinceMs` (the sim time the machine's state began),
- *   `final` (this Win is the Final Win) and `winLocked` (inside the Win's input lock).
+ *   `final` (this Win is the Final Win), `winLocked` (inside the Win's input lock) and
+ *   `entersTo` (where the current `entering` leads: `player`, `title` or `playing`; null
+ *   outside `entering`).
  * - `press(dir)` / `release(dir)` dispatch real `keydown` / `keyup` events on the window,
  *   so they take the same path as the keyboard (`@game/keyboard` → grid input).
  * - `pause()` stops the rAF-driven advance; `advance(ms)` runs `ceil(ms / tick)` ticks
@@ -22,6 +24,7 @@
  */
 import type { Dir } from '@core/grid-input';
 import type { FixedLoop } from './loop';
+import type { EntersTo } from './state';
 import type { BladeNow, DeathCause, FlameNow, MummyNow, Sim, SimSnapshot, SpikeNow } from './sim';
 
 /** The key each direction's `press` sends (one per direction; arrows, as a player would). */
@@ -39,6 +42,7 @@ export interface DevSim {
     stateSinceMs: number;
     final: boolean;
     winLocked: boolean;
+    entersTo: EntersTo | null;
   };
   press(dir: Dir): void;
   release(dir: Dir): void;
@@ -65,6 +69,7 @@ export function createDevSim(
     readonly stateSinceMs: number;
     readonly final: boolean;
     readonly winLocked: boolean;
+    readonly entersTo: EntersTo | null;
   },
   target: EventTarget = window,
 ): DevSim {
@@ -79,6 +84,7 @@ export function createDevSim(
       stateSinceMs: game.stateSinceMs,
       final: game.final,
       winLocked: game.winLocked,
+      entersTo: game.entersTo,
     }),
     press: (dir) => send('keydown', dir),
     release: (dir) => send('keyup', dir),

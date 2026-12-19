@@ -586,3 +586,75 @@ describe('determinism, hit-stop and luring', () => {
     ).toBe(true);
   });
 });
+
+describe('the hero out of play (SimOptions.heroInPlay, ticket 09)', () => {
+  // The start (1,1) in plain sight of a mummy patrolling (4..6, 1), three tiles away.
+  // prettier-ignore
+  const OPEN: TileMap = [
+    [1, 1, 1, 1, 1, 1, 1, 1],
+    [1, 2, 0, 0, 0, 0, 0, 1],
+    [1, 3, 1, 1, 1, 1, 1, 1],
+    [1, 1, 1, 1, 1, 1, 1, 1],
+  ];
+
+  function inShell() {
+    let inPlay = false;
+    const machine = createGameState();
+    const sim = createSim({ machine, heroInPlay: () => inPlay });
+    machine.go('building');
+    sim.load({
+      map: OPEN,
+      coins: [],
+      key: { col: -1, row: -1 },
+      key2: null,
+      mummies: [mummy(5, [4, 6])],
+    });
+    machine.go('entering');
+    const states: string[] = [];
+    sim.on('mummyState', (e) => states.push(e.state));
+    const tick = (n: number) => {
+      for (let i = 0; i < n; i++) sim.update();
+    };
+    return {
+      sim,
+      states,
+      tick,
+      enterPlay() {
+        inPlay = true;
+      },
+    };
+  }
+
+  it('a mummy with the hero in sight never alerts while the hero is out of play', () => {
+    const g = inShell();
+    g.tick(600); // 10 s
+    expect(g.states).toEqual([]);
+    expect(g.sim.mummies()[0]?.state).toBe('patrol');
+  });
+
+  it('alerts once the hero is in play', () => {
+    const g = inShell();
+    g.tick(120);
+    g.enterPlay();
+    g.tick(60);
+    expect(g.states[0]).toBe('alert');
+  });
+
+  it('defaults to always in play', () => {
+    const machine = createGameState();
+    const sim = createSim({ machine });
+    machine.go('building');
+    sim.load({
+      map: OPEN,
+      coins: [],
+      key: { col: -1, row: -1 },
+      key2: null,
+      mummies: [mummy(5, [4, 6])],
+    });
+    machine.go('entering');
+    const states: string[] = [];
+    sim.on('mummyState', (e) => states.push(e.state));
+    for (let i = 0; i < 60; i++) sim.update();
+    expect(states[0]).toBe('alert');
+  });
+});

@@ -56,3 +56,32 @@ describe('the full machine', () => {
     expect(() => m.go('building')).toThrow();
   });
 });
+
+describe('the shell states (ticket 09)', () => {
+  const walk = (...states: MachineState[]) => {
+    const machine = createGameState();
+    for (const s of states) machine.go(s);
+    return machine;
+  };
+  const SHELL = ['building', 'entering', 'player', 'title', 'descending', 'playing'] as const;
+
+  it('walks entering → player → title → descending → playing, and entering → title', () => {
+    expect(walk(...SHELL).state).toBe('playing');
+    expect(walk('building', 'entering', 'title', 'descending', 'playing').state).toBe('playing');
+  });
+
+  it('refuses skipping or reversing a shell state', () => {
+    expect(() => walk('building', 'entering', 'descending')).toThrow(/entering → descending/);
+    expect(() => walk('building', 'entering', 'player', 'descending')).toThrow();
+    expect(() => walk('building', 'entering', 'player', 'playing')).toThrow();
+    expect(() => walk('building', 'entering', 'title', 'player')).toThrow();
+    expect(() => walk('building', 'entering', 'title', 'playing')).toThrow();
+    expect(() => walk(...SHELL.slice(0, 5), 'title')).toThrow();
+  });
+
+  it.each(['player', 'title', 'descending'] as const)('reaches failed from %s', (from) => {
+    const m = walk(...SHELL.slice(0, SHELL.indexOf(from) + 1));
+    m.go('failed');
+    expect(m.state).toBe('failed');
+  });
+});

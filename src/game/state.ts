@@ -1,8 +1,11 @@
 /**
  * The game's state machine (M3 spec: State machine and director):
  * `loading → building → entering → playing → leaving → win → closing → building → …`,
- * and `failed` from anywhere. After the last level's chest the Win is the Final Win, and
- * `closing` builds a new run's first level.
+ * and `failed` from anywhere. The shell sits between `entering` and `playing`: the first
+ * level after boot goes `entering → player → title → descending → playing`, and a new run
+ * after a Final Win `entering → title → descending → playing` (dev `?shell=off` skips both).
+ * After the last level's chest the Win is the Final Win, and `closing` builds a new run's
+ * first level.
  *
  * `createGameState` is the bare machine (legal transitions + change listeners).
  * `createDirector` drives it on the fixed loop's ticks: it builds levels, times the chest
@@ -23,12 +26,25 @@ import type { RunStart } from '@core/run-seed';
 import type { Sim } from './sim';
 
 export type MachineState =
-  'loading' | 'building' | 'entering' | 'playing' | 'leaving' | 'win' | 'closing' | 'failed';
+  | 'loading'
+  | 'building'
+  | 'entering'
+  | 'player'
+  | 'title'
+  | 'descending'
+  | 'playing'
+  | 'leaving'
+  | 'win'
+  | 'closing'
+  | 'failed';
 
 const NEXT: Readonly<Record<MachineState, readonly MachineState[]>> = {
   loading: ['building', 'failed'],
   building: ['entering', 'failed'],
-  entering: ['playing', 'failed'],
+  entering: ['player', 'title', 'playing', 'failed'],
+  player: ['title', 'failed'],
+  title: ['descending', 'failed'],
+  descending: ['playing', 'failed'],
   playing: ['leaving', 'failed'],
   leaving: ['win', 'failed'],
   win: ['closing', 'failed'],
@@ -60,6 +76,27 @@ export function createGameState(): GameState {
       listeners.push(listener);
     },
   };
+}
+
+/** Where an `entering` leads (the director's `entersTo`). */
+export type EntersTo = 'player' | 'title' | 'playing';
+
+/**
+ * The HUD shows in play only: `playing`, `leaving`, and an `entering` that leads to
+ * `playing`. Every other state (the shell's, the Win's, loading, building, failed) hides it.
+ */
+export function hudVisible(state: MachineState, entersTo: EntersTo | null): boolean {
+  if (state === 'entering') return entersTo === 'playing';
+  return state === 'playing' || state === 'leaving';
+}
+
+/**
+ * The hero is out of play in the shell (`player`, `title`, `descending`, and an `entering`
+ * that leads to one): mummies see no hero there (`SimOptions.heroInPlay`).
+ */
+export function heroInPlay(state: MachineState, entersTo: EntersTo | null): boolean {
+  if (state === 'entering') return entersTo === 'playing';
+  return state !== 'player' && state !== 'title' && state !== 'descending';
 }
 
 /** Transition timings, simulation ms (spec: State machine; HUD and overlays → Iris). */
@@ -126,6 +163,12 @@ export interface DirectorOptions {
   reducedMotion(): boolean;
   /** The shell's timings (`look.shell`), read live so the dev panel's edits apply. */
   shellTiming(): ShellTiming;
+  /**
+   * The shell's screens (default true): the first level after boot leads to `player`, a new
+   * run after the Final Win to `title`. False (dev `?shell=off`): every `entering` leads to
+   * `playing`.
+   */
+  shell?: boolean;
   /** Level generation (default `generateLevel`). */
   generate?(index: number, seed: number): Level | GeneratedLevel;
   /**
@@ -140,8 +183,8 @@ export interface DirectorOptions {
   /** A Final Win began a new run with a new base (unpinned: a fresh base seed). */
   onRun?(run: RunStart): void;
   /**
-   * A run began: fires once per run, when its first level enters `playing` (from ticket
-   * 09, on entering `descending` when the shell leads into play).
+   * A run began: fires once per run, on entering `descending` (the crane into play), or,
+   * under `?shell=off`, when the run's first level enters `playing`.
    */
   onRunStart?(): void;
   /** A load, build or compile error put the machine in `failed`. */
@@ -158,6 +201,14 @@ export interface Director {
    * state and inside the Win's input lock.
    */
   continue(): boolean;
+  /**
+   * `player → title`, after the Player lock: runs `commit()` first (the Player screen writes
+   * and activates the player), then goes to `title`, so every `title` listener sees it.
+   * False (and `commit` never runs) in any other state and inside the lock.
+   */
+  confirmPlayer(commit: () => void): boolean;
+  /** `title → descending` (the crane), after the Title lock. False otherwise. */
+  descend(): boolean;
   /** Go `failed` (once) and report `error`. */
   fail(error: unknown): void;
   readonly levelIndex: number;
@@ -174,6 +225,13 @@ export interface Director {
   readonly final: boolean;
   /** In `win`, inside its input lock (`winLockMs`, or `finalLockMs` on the Final Win). */
   readonly winLocked: boolean;
+  /**
+   * Where the current `entering` leads, decided at `building → entering` (before any
+   * listener runs). Null outside `entering`.
+   */
+  readonly entersTo: EntersTo | null;
+  /** False in the shell: the hero isn't in play (`heroInPlay(state, entersTo)`). */
+  readonly heroInPlay: boolean;
 }
 
 /** Float slack for "at or after" checks on tick-derived times. */
@@ -196,8 +254,12 @@ export function createDirector(opts: DirectorOptions): Director {
   let chestAt: WorldXZ = { x: 0, z: 0 };
   /** The current Win is the Final Win (set on entering `win`). */
   let final = false;
-  /** The next `playing` is a run's first: `onRunStart` fires there. */
+  /** The next `descending` or `playing` is a run's first: `onRunStart` fires there. */
   let runStarting = true;
+  const shell = opts.shell ?? true;
+  /** The next level built leads to this screen (`player` after boot, `title` after a Final Win). */
+  let nextScreen: EntersTo = 'player';
+  let entersTo: EntersTo | null = null;
 
   const now = () => sim.timeAt(0);
   const irisMs = () => (opts.reducedMotion() ? 0 : TRANSITION_TIMING.irisMs);
@@ -212,8 +274,17 @@ export function createDirector(opts: DirectorOptions): Director {
 
   machine.onChange((to) => {
     stateSinceMs = now();
+    if (to !== 'entering') entersTo = null;
     if (to === 'win') final = levelIndex >= lastLevel;
   });
+
+  /** Refused inside `ms` of the current state's start. */
+  const unlocked = (state: MachineState, ms: number) => machine.state === state && elapsed(ms);
+  const runStarted = () => {
+    if (!runStarting) return;
+    runStarting = false;
+    opts.onRunStart?.();
+  };
 
   const fail = (error: unknown) => {
     if (machine.state === 'failed') return;
@@ -268,6 +339,7 @@ export function createDirector(opts: DirectorOptions): Director {
       opts.onRun?.(run);
     }
     runStarting = true;
+    nextScreen = 'title';
     build(run.level);
   };
 
@@ -297,6 +369,12 @@ export function createDirector(opts: DirectorOptions): Director {
     get winLocked() {
       return winLocked();
     },
+    get entersTo() {
+      return machine.state === 'entering' ? entersTo : null;
+    },
+    get heroInPlay() {
+      return heroInPlay(machine.state, machine.state === 'entering' ? entersTo : null);
+    },
     start() {
       build(run.level);
     },
@@ -308,22 +386,42 @@ export function createDirector(opts: DirectorOptions): Director {
       transition.close(chestAt, irisMs());
       return true;
     },
+    confirmPlayer(commit) {
+      if (!unlocked('player', opts.shellTiming().playerLockMs)) return false;
+      commit();
+      sim.input.clear();
+      machine.go('title');
+      return true;
+    },
+    descend() {
+      if (!unlocked('title', opts.shellTiming().titleLockMs)) return false;
+      sim.input.clear();
+      machine.go('descending');
+      runStarted();
+      return true;
+    },
     update() {
       sim.update();
       switch (machine.state) {
         case 'building':
           if (!ready) break;
+          // Decided before the transition, so every `entering` listener reads it.
+          entersTo = shell && runStarting ? nextScreen : 'playing';
           machine.go('entering'); // the sim starts the hazard clock
           transition.open(sim.heroPosition(0), irisMs());
           break;
-        case 'entering':
+        case 'entering': {
           if (!elapsed(irisMs())) break;
           sim.input.clear(); // nothing pressed or held through the iris walks on arrival
+          const to = entersTo ?? 'playing';
+          machine.go(to);
+          if (to === 'playing') runStarted();
+          break;
+        }
+        case 'descending':
+          if (!elapsed(opts.reducedMotion() ? 0 : opts.shellTiming().craneMs)) break;
+          sim.input.clear();
           machine.go('playing');
-          if (runStarting) {
-            runStarting = false;
-            opts.onRunStart?.();
-          }
           break;
         case 'leaving':
           if (elapsed(TRANSITION_TIMING.chestDelayMs)) machine.go('win');

@@ -340,6 +340,12 @@ export interface SimOptions {
   mummies?: readonly MummyTrap[];
   /** Updates a key pickup skips (default `HIT_STOP.keyTicks`; main caps it under reduced motion). */
   hitStopTicks?: () => number;
+  /**
+   * False while the hero is out of play (the shell: `player`, `title`, `descending`, and an
+   * `entering` that leads to one; ticket 09): mummies see no hero then. Read every tick;
+   * `main.ts` wires it to the director. Default: always in play.
+   */
+  heroInPlay?: () => boolean;
 }
 
 interface Death {
@@ -361,6 +367,7 @@ export function createSim({
   blades: initialBlades = [],
   mummies: initialMummies = [],
   hitStopTicks = () => HIT_STOP.keyTicks,
+  heroInPlay = () => true,
 }: SimOptions): Sim {
   let ticks = 0;
   /** Updates left to skip in the current hit-stop, and the running total skipped. */
@@ -368,15 +375,20 @@ export function createSim({
   let skippedTicks = 0;
   let current = map;
   const now = () => (ticks * 1000) / TICKS_PER_SECOND;
-  let levelStartMs: number | null = null;
+  /**
+   * The hazard clock, kept in ticks so `levelMs` depends only on the ticks since `entering`,
+   * never on the absolute sim time (two runs that spent different times in the shell read
+   * the same float; ticket 09's determinism test).
+   */
+  let levelStartTick: number | null = null;
   /** Set when `leaving` begins: the hazard clock stops there. */
-  let levelEndMs: number | null = null;
+  let levelEndTick: number | null = null;
   machine.onChange((to) => {
     if (to === 'entering') {
-      levelStartMs = now();
-      levelEndMs = null;
+      levelStartTick = ticks;
+      levelEndTick = null;
       resetTileHazards();
-    } else if (to === 'leaving') levelEndMs = now();
+    } else if (to === 'leaving') levelEndTick = ticks;
   });
 
   let tile = startTile(map);
@@ -433,7 +445,10 @@ export function createSim({
 
   const at = (t: GridPos) => tileToWorld(t.col, t.row);
 
-  const levelMs = () => (levelStartMs === null ? 0 : (levelEndMs ?? now()) - levelStartMs);
+  const levelMs = () =>
+    levelStartTick === null
+      ? 0
+      : (((levelEndTick ?? ticks) - levelStartTick) * 1000) / TICKS_PER_SECOND;
   const inGrace = () => now() + TIME_EPSILON < graceUntilMs;
   const killable = () => machine.state === 'playing' && !death && !inGrace() && !self.ignoreHazards;
   const lethal = (h: TileHazard) => h.state === TILE_HAZARD_KINDS[h.type].lethal;
@@ -489,7 +504,7 @@ export function createSim({
       {
         map: current,
         ...mummyRefs,
-        hero: () => (death ? null : { ...tile }),
+        hero: () => (death || !heroInPlay() ? null : { ...tile }),
         isLiveForMummy: (col, row) => lethalAt({ col, row }) !== undefined,
         onLand(m) {
           const h = lethalAt({ col: m.col, row: m.row });
@@ -702,7 +717,7 @@ export function createSim({
       return now() + (frozen > 0 ? 0 : alpha * TICK_MS);
     },
     levelAt(alpha) {
-      const running = levelStartMs !== null && levelEndMs === null && frozen === 0;
+      const running = levelStartTick !== null && levelEndTick === null && frozen === 0;
       return levelMs() + (running ? alpha * TICK_MS : 0);
     },
     heroPosition(alpha) {
@@ -731,8 +746,8 @@ export function createSim({
       facing = 'south';
       step = null;
       chainStartMs = null;
-      levelStartMs = null;
-      levelEndMs = null;
+      levelStartTick = null;
+      levelEndTick = null;
       setTileHazards(level.flames ?? [], level.spikes ?? []);
       blades = level.blades ?? [];
       setMummies(level.mummies ?? []);
