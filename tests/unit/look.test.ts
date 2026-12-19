@@ -97,6 +97,8 @@ describe('look', () => {
       alertPeakAt: 0.44,
       chaseGlow: 5.35,
       searchFadeMs: 1200,
+      bloomLine: 2,
+      normPower: 0.5,
       rimStrength: 0.6,
       rimPower: 2.5,
       roughness: 0.9,

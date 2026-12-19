@@ -17,7 +17,8 @@
  *   (`clipFor`). A clip change crossfades over `look.mummy.fadeMs`.
  * - **Facing** is render-only: the shortest arc to the sim's facing over `turnMs`; on alert,
  *   to the hero over `alertTurnMs`.
- * - **Eyes.** `CURSE` is the only emissive, ramped per state (`eyeGlow`).
+ * - **Eyes.** `CURSE` is the only emissive, ramped per state (`eyeGlow`), then normalised by
+ *   how many live mummies glow above the bloom line (`drawEyes`, M3).
  * - **Shading.** A `CURSE_DARK` fresnel rim on every material (below bloom), the preset's
  *   roughness, an `INK` blob shadow, and it casts shadows.
  * - **Crumble.** From the kill time (`died`): squash to `crumbleSquash`, sink `crumbleSink`
@@ -137,6 +138,34 @@ export function eyeGlow(state: MummyState, ms: number): number {
       const u = m.searchFadeMs > 0 ? clamp01(ms / m.searchFadeMs) : 1;
       return m.chaseGlow + (m.patrolGlow - m.chaseGlow) * u;
     }
+  }
+}
+
+/** One slot's eye before the crowd: its state's glow, whether it lives, the crumble's share. */
+interface EyeDraw {
+  slot: Slot;
+  glow: number;
+  alive: boolean;
+  left: number;
+}
+
+/**
+ * Eyes normalised by count (M3 ticket 05): with `n` live mummies above `bloomLine`, each is
+ * drawn at `bloomLine + (glow − bloomLine) / n^normPower`, so a crowd doesn't flood the
+ * bloom. Eyes at or under the line and crumbling mummies are untouched; then the crumble.
+ */
+function drawEyes(draws: readonly EyeDraw[]): void {
+  const { bloomLine, normPower } = look.mummy;
+  const hot = (d: EyeDraw) => d.alive && d.glow > bloomLine;
+  const n = draws.filter(hot).length;
+  const k = n > 1 ? Math.pow(n, normPower) : 1;
+  for (const d of draws) {
+    const glow = (hot(d) ? bloomLine + (d.glow - bloomLine) / k : d.glow) * d.left;
+    for (const eye of d.slot.eyes) {
+      eye.emissive.copy(CURSE);
+      eye.emissiveIntensity = glow;
+    }
+    d.slot.pose.eyeGlow = glow;
   }
 }
 
@@ -547,7 +576,8 @@ export function createMummiesView(
     }
   };
 
-  const drawSlot = (s: Slot, now: MummyNow, frame: MummyFrame) => {
+  /** Draws slot `s` but its eyes, which wait for the crowd (`drawEyes`). */
+  const drawSlot = (s: Slot, now: MummyNow, frame: MummyFrame): EyeDraw => {
     const m = look.mummy;
     const t = frame.levelMs;
     const at = frame.position(now.index);
@@ -616,12 +646,7 @@ export function createMummiesView(
         glow = eyeGlow(now.state, killedAt - s.enteredAt);
       }
     }
-    glow *= crumble.eyes;
     for (const mat of s.materials) mat.roughness = m.roughness;
-    for (const eye of s.eyes) {
-      eye.emissive.copy(CURSE);
-      eye.emissiveIntensity = glow;
-    }
     s.rim.rimStrength.value = m.rimStrength;
     s.rim.rimPower.value = m.rimPower;
     s.blob.scale.setScalar(2 * m.blobRadius * crumble.squash);
@@ -636,7 +661,8 @@ export function createMummiesView(
     s.anchored = crumble.visible && now.alive;
     s.holder.visible = crumble.visible || s.warming;
     if (!crumble.visible && s.warming) s.holder.scale.setScalar(0);
-    s.pose = { clip, weights, times, yaw, eyeGlow: glow, visible: crumble.visible };
+    s.pose = { clip, weights, times, yaw, eyeGlow: 0 /* drawEyes */, visible: crumble.visible };
+    return { slot: s, glow, alive: now.alive, left: crumble.eyes };
   };
 
   const worldPoint = (s: Slot, local: Vector3): Point3 => {
@@ -653,6 +679,7 @@ export function createMummiesView(
     update(mummies, frame) {
       blobAlpha.paint(look.mummy.blobFalloff);
       const n = Math.min(mummies.length, MUMMY_CAPACITY);
+      const eyes: EyeDraw[] = [];
       for (let i = 0; i < MUMMY_CAPACITY; i++) {
         const s = slots[i];
         const now = i < n ? mummies[i] : undefined;
@@ -663,13 +690,14 @@ export function createMummiesView(
           if (circle) circle.visible = false;
           continue;
         }
-        drawSlot(s, now, frame);
+        eyes.push(drawSlot(s, now, frame));
         if (circle) {
           const { x, z } = frame.position(now.index);
           circle.visible = this.showTruth && now.alive;
           circle.position.set(x, 0, z);
         }
       }
+      drawEyes(eyes);
     },
     stateChanged(index, state, atMs) {
       entered.set(index, { state, atMs });
