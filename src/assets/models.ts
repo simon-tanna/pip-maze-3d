@@ -1,4 +1,4 @@
-import type { AnimationClip, BufferGeometry, Material, Mesh, Object3D } from 'three';
+import type { AnimationClip, BufferGeometry, Material, Mesh, Object3D, SkinnedMesh } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
@@ -27,25 +27,63 @@ export async function loadModel(name: string): Promise<Object3D> {
 
 /** A rigged character instance: its own skeleton, and the clips every instance shares. */
 export interface Character {
-  /** A `SkeletonUtils.clone`: its skinned meshes bind to its own bones. */
+  /**
+   * A `SkeletonUtils.clone` whose skinned meshes all bind to one `Skeleton` over its own
+   * bones (each mesh keeps its own `bindMatrix`).
+   */
   root: Object3D;
   /** Shared and immutable; give each instance its own `AnimationMixer(root)`. */
   clips: readonly AnimationClip[];
 }
 
-/** One character instance from a parsed glTF (`loadCharacter` without the fetch). */
-export function instantiateCharacter(gltf: GLTF): Character {
-  return { root: cloneSkinned(gltf.scene), clips: gltf.animations };
+/**
+ * Rebind every skinned mesh under `root` to the first one's `Skeleton`. GLTFLoader gives
+ * each skinned mesh its own `Skeleton`, and so does `SkeletonUtils.clone`, so a character
+ * of n meshes would upload n identical bone textures a frame. The meshes share one skin,
+ * so one skeleton draws them all the same. Throws if a mesh's bones or bone inverses
+ * differ from the first's, which sharing would silently break.
+ */
+function shareSkeleton(root: Object3D, name: string): void {
+  const meshes: SkinnedMesh[] = [];
+  root.traverse((o) => {
+    if ((o as SkinnedMesh).isSkinnedMesh) meshes.push(o as SkinnedMesh);
+  });
+  const [first, ...rest] = meshes;
+  if (!first) return;
+  const shared = first.skeleton;
+  for (const mesh of rest) {
+    const own = mesh.skeleton;
+    const same =
+      own.bones.length === shared.bones.length &&
+      own.bones.every((bone, i) => bone === shared.bones[i]) &&
+      own.boneInverses.every((m, i) => shared.boneInverses[i]?.equals(m) === true);
+    if (!same) {
+      throw new Error(`${name}: skinned mesh "${mesh.name}" has a different skin`);
+    }
+    // Not `bind()`: that would recompute bindMatrixInverse; the mesh keeps its own.
+    mesh.skeleton = shared;
+  }
+}
+
+/**
+ * One character instance from a parsed glTF (`loadCharacter` without the fetch). `name`
+ * labels the errors.
+ */
+export function instantiateCharacter(gltf: GLTF, name = 'character'): Character {
+  const root = cloneSkinned(gltf.scene);
+  shareSkeleton(root, `${name}.glb`);
+  return { root, clips: gltf.animations };
 }
 
 /**
  * Load a rigged character from public/models/<name>.glb (e.g. "characters/pip"). The parse
  * is cached per name; each call returns a fresh instance. `Object3D.clone` would leave a
  * clone's skinned meshes bound to the cached original's bones, so this uses
- * `SkeletonUtils.clone`. Shadow flags are left as exported: the view sets its own.
+ * `SkeletonUtils.clone`, then binds every skinned mesh to one shared `Skeleton`. Shadow
+ * flags are left as exported: the view sets its own.
  */
 export async function loadCharacter(name: string): Promise<Character> {
-  return instantiateCharacter(await parse(name));
+  return instantiateCharacter(await parse(name), name);
 }
 
 /** One node's mesh data, shared (not cloned): build InstancedMeshes from it. */
