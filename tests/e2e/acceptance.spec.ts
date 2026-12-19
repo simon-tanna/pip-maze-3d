@@ -186,7 +186,8 @@ test('the slice: key, a flame death and respawn, the chest past the blade, the W
     coins: 0,
     dying: false,
   });
-  await expect(page.locator('[data-hud="coin-count"]')).toHaveText('0');
+  // The HUD shows the dev guest's balance (ticket 09), which carries across runs.
+  await expect(page.locator('[data-hud="coin-count"]')).toHaveText('2');
   expect(await page.evaluate(() => (window as unknown as Win).__game.run)).toMatchObject({
     pinned: true,
     level: 0,

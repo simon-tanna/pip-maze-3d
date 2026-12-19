@@ -5,13 +5,14 @@ import { loadCharacter, loadGltf } from '@assets/models';
 import { planChamber } from '@core/chamber-plan';
 import { planProps } from '@core/decor';
 import { mazeBounds } from '@core/grid';
-import { resolveLastLevel, resolveRun } from '@core/run-seed';
+import { resolveLastLevel, resolveRun, resolveShell } from '@core/run-seed';
 import type { RunStart } from '@core/run-seed';
 import { bindKeyboard, bindShellKeys } from '@game/keyboard';
 import { createFixedLoop } from '@game/loop';
 import { createRunTally, createSim, HIT_STOP } from '@game/sim';
-import { createDirector, createGameState } from '@game/state';
-import type { GameState } from '@game/state';
+import { createPlayerDb, memoryStorage } from '@game/player-db';
+import { createDirector, createGameState, hudVisible } from '@game/state';
+import type { Director, GameState } from '@game/state';
 import { BLADE_MODEL } from '@render/blade-kit';
 import { createBladesView } from '@render/blades';
 import { createSpikesView } from '@render/spikes';
@@ -43,6 +44,8 @@ import type { Vec3 } from '@ui/mummy-marks';
 import type { Iris } from '@ui/iris';
 import { createScreens } from '@ui/screens';
 import type { Screens } from '@ui/screens';
+import { createPlayerScreen } from '@ui/player-screen';
+import { createTitleScreen } from '@ui/title-screen';
 import { createWinScreen } from '@ui/win-screen';
 import type { WinScreen } from '@ui/win-screen';
 import './style.css';
@@ -113,6 +116,8 @@ interface Shell {
   container: HTMLElement;
   machine: GameState;
   hudLayer: HTMLElement;
+  /** The iris, the cards and the shell's screens (appended in that order, bottom to top). */
+  overlay: HTMLElement;
   iris: Iris;
   screens: Screens;
   win: WinScreen;
@@ -155,6 +160,7 @@ function createShell(): Shell {
     container,
     machine: createGameState(),
     hudLayer,
+    overlay,
     iris,
     screens,
     win,
@@ -178,18 +184,35 @@ function createShell(): Shell {
  * level, or after the last level's Final Win a new run.
  */
 async function boot(shell: Shell): Promise<void> {
-  const { container, machine, hudLayer, iris, screens, win, scene, camera, project, clock } = shell;
+  const {
+    container,
+    machine,
+    hudLayer,
+    overlay,
+    iris,
+    screens,
+    win,
+    scene,
+    camera,
+    project,
+    clock,
+  } = shell;
   const view = createRenderer(container, scene, camera);
   const { renderer } = view;
   scene.environment = createPaletteEnvironment(renderer);
   const rig = createLightRig(scene);
 
-  // Every URL parameter is dev-only (`?seed`, `?level`, `?last`; stripped from production):
+  // Every URL parameter is dev-only (`?seed`, `?level`, `?last`, `?shell`; stripped from production):
   // production reads no query, so a run always starts at level 0 on a fresh base seed.
   let query = new URLSearchParams();
   let lastLevel: number | undefined;
+  /** The Player and Title screens before play (dev `?shell=off` skips them). */
+  let shellOn = true;
   if (import.meta.env.DEV) {
     query = new URLSearchParams(location.search);
+    const shellParam = resolveShell(query);
+    for (const warning of shellParam.warnings) console.warn(`[run] ${warning}`);
+    shellOn = shellParam.shell;
     // `?last=N`: end the run after level N.
     const last = resolveLastLevel(query);
     for (const warning of last.warnings) console.warn(`[run] ${warning}`);
@@ -218,10 +241,28 @@ async function boot(shell: Shell): Promise<void> {
   screens.hide(); // the iris stays shut until the first chamber is built
 
   const tally = createRunTally();
+  // The active player (spec: The active player). Until ticket 10's Player screen, and always
+  // under `?shell=off`, it's the in-memory dev guest: nothing reaches `localStorage`.
+  const players = createPlayerDb(memoryStorage(), { startingGold: 0 });
+  const DEV_GUEST = 'DEV';
+  players.add(DEV_GUEST);
+  let activeName = DEV_GUEST;
+  /** The active player's gold: the HUD's figure and the Final Win's tally (ticket 12). */
+  const balance = () => players.get(activeName)?.coins ?? 0;
+  /** Make `name` the active player (the Player screen's `commit`); the HUD shows its gold. */
+  const setActivePlayer = (name: string) => {
+    activeName = name;
+    players.setActive(name);
+    hud.setCoins(balance());
+  };
+  /** Set once the director exists: the sim reads whether the hero is in play from it. */
+  const live: { director: Director | null } = { director: null };
   // No level yet: the director generates level 0 once, on its first `building`.
   const sim = createSim({
     machine,
     tally,
+    // Mummies see no hero in the shell (player, title, descending).
+    heroInPlay: () => live.director?.heroInPlay ?? true,
     // Hit-stop on a key pickup, capped under reduced motion.
     hitStopTicks: () => (reducedMotion.matches ? HIT_STOP.reducedTicks : HIT_STOP.keyTicks),
   });
@@ -269,9 +310,10 @@ async function boot(shell: Shell): Promise<void> {
     keys: () => sim.snapshot().keys,
     timing: look.hud,
     reducedMotion: () => reducedMotion.matches,
-    coins: tally.coins,
+    coins: balance(),
   });
-  sim.on('coin', (e) => hud.coin(e));
+  // Gold banks on pickup: the HUD shows the active player's new balance when the coin lands.
+  sim.on('coin', (e) => hud.coin({ world: e.world, total: players.addCoins(activeName, 1) }));
   sim.on('key', (e) => hud.key(e));
   sim.on('keyLost', () => hud.keyLost());
   sim.on('chestLocked', () => hud.toast('Find the key first!'));
@@ -435,30 +477,65 @@ async function boot(shell: Shell): Promise<void> {
     drawSeed,
     reducedMotion: () => reducedMotion.matches,
     shellTiming: () => look.shell,
+    shell: shellOn,
     ...(lastLevel === undefined ? {} : { lastLevel }),
     // A level that lost its wall spikes to the fairness check fails dev, warns in production.
     dev: import.meta.env.DEV,
     onRun: logRun,
-    // The run's gold: the tally and the HUD's figure count from 0 each run.
+    // The run's gold counts from 0 each run; the HUD shows the player's balance, which carries.
     onRunStart() {
       tally.coins = 0;
-      hud.setCoins(0);
+      hud.setCoins(balance());
     },
     onError: shell.showError,
   });
 
+  live.director = director;
+
+  // The stand-in Player and Title screens (tickets 10 and 11 replace them, keeping these
+  // interfaces). Above the iris: the boot iris opens behind the Player screen.
+  const playerScreen = createPlayerScreen(overlay, {
+    // The stand-in confirms the dev guest; a refused call (inside the lock) changes nothing.
+    confirm: () => void director.confirmPlayer(() => setActivePlayer(DEV_GUEST)),
+    timing: look.shell,
+    reducedMotion: () => reducedMotion.matches,
+  });
+  const titleScreen = createTitleScreen(overlay, {
+    descend: () => void director.descend(),
+    timing: look.shell,
+    reducedMotion: () => reducedMotion.matches,
+  });
+
   machine.onChange((to) => {
-    if (to === 'win') win.show({ final: director.final });
+    hudLayer.style.visibility = hudVisible(to, director.entersTo) ? '' : 'hidden';
+    if (to === 'entering' && director.entersTo === 'player') playerScreen.show();
+    else if (to === 'entering' && director.entersTo === 'title') titleScreen.show();
+    else if (to === 'title') {
+      playerScreen.hide();
+      titleScreen.show();
+    } else if (to === 'descending') titleScreen.hide();
+    else if (to === 'win') win.show({ final: director.final });
     else if (to === 'closing') win.hide();
     else if (to === 'building') screens.hide();
-    else if (to === 'playing' && document.body.dataset['ready'] === undefined) {
+    else if (to === 'failed') {
+      playerScreen.hide();
+      titleScreen.hide();
+    }
+    // The game first takes input: the Player screen, or the first `playing` under `?shell=off`.
+    if ((to === 'player' || to === 'playing') && document.body.dataset['ready'] === undefined) {
       document.body.dataset['ready'] = 'true'; // e2e waits on this
     }
   });
+  hudLayer.style.visibility = 'hidden'; // nothing to show until play
 
   const loop = createFixedLoop({ update: () => director.update(), render: frame });
   // The shell's keys go first (capture phase), so a key the Win takes never reaches grid input.
-  bindShellKeys(window, { state: () => machine.state, win: () => director.continue() });
+  bindShellKeys(window, {
+    state: () => machine.state,
+    win: () => director.continue(),
+    player: (e) => playerScreen.key(e),
+    title: (e) => titleScreen.key(e),
+  });
   bindKeyboard(window, sim.input);
 
   const guard = createRigGuard(
@@ -539,6 +616,19 @@ async function boot(shell: Shell): Promise<void> {
         damageFlash,
         cameraRig,
         shellCamera,
+        /** The active player's `player-db` (the dev guest's in-memory db until ticket 10). */
+        players,
+        /** The shell's screen state (tickets 10–12 fill in focus and error). */
+        get shell() {
+          const screen = playerScreen.visible
+            ? 'player'
+            : titleScreen.visible
+              ? 'title'
+              : machine.state === 'win'
+                ? 'win'
+                : null;
+          return { screen, player: activeName, balance: balance(), focus: null, error: null };
+        },
         sim: createDevSim(sim, loop, director),
       },
     });

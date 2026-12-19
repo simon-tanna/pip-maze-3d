@@ -114,7 +114,8 @@ test('level 4’s chest is the Final Win: locked for 1 s, then a key rebuilds th
     keys: 0,
     coins: 0, // a new run: its coin count starts again
   });
-  await expect(page.locator('[data-hud="coin-count"]')).toHaveText('0');
+  // The HUD shows the dev guest's balance (ticket 09), which carries into the new run.
+  await expect(page.locator('[data-hud="coin-count"]')).toHaveText(String(coins));
   expect(await page.evaluate(() => (window as unknown as FinalWinWindow).__game.run)).toMatchObject(
     { pinned: true, level: 4, seed: LEVEL_4.seed },
   );

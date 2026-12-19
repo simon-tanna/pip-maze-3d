@@ -6,6 +6,8 @@ test('boots and renders a WebGL canvas', async ({ page }) => {
 
   await page.goto('/'); // shell-on on purpose (no withShellOff): it proves the shell boots
   await expect(page.locator('body')).toHaveAttribute('data-ready', 'true', { timeout: 20_000 });
+  // From ticket 09, data-ready means the game first takes input: the Player screen is up.
+  await expect(page.locator('[data-screen="player"]')).toBeVisible();
 
   const hasWebGL = await page
     .locator('#game canvas')

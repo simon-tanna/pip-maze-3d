@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { generateLevel } from '@core/generator';
 import type { GeneratedLevel, Level } from '@core/generator';
 import type { WorldXZ } from '@core/grid';
 import { tileToWorld } from '@core/grid';
@@ -59,8 +60,11 @@ function setup({
   dev,
   warn,
   shellTiming = () => SHELL_TIMING,
+  shell = false,
 }: {
   shellTiming?: () => ShellTiming;
+  /** The shell's screens (main.ts: on unless dev `?shell=off`). Off by default here. */
+  shell?: boolean;
   lastLevel?: number;
   dev?: boolean | undefined;
   warn?: (message: string) => void;
@@ -70,7 +74,14 @@ function setup({
   generate?: (index: number, seed: number) => Level | GeneratedLevel;
 } = {}) {
   const machine = createGameState();
-  const sim = createSim({ map: LEVEL_A.map, machine, tally: createRunTally() });
+  // As main.ts wires it: the hero is out of play in the shell.
+  const inPlay = { director: null as { readonly heroInPlay: boolean } | null };
+  const sim = createSim({
+    map: LEVEL_A.map,
+    machine,
+    tally: createRunTally(),
+    heroInPlay: () => inPlay.director?.heroInPlay ?? true,
+  });
   const log: string[] = [];
   const builds: LevelBuild[] = [];
   const iris: { kind: 'open' | 'close'; at: WorldXZ; ms: number }[] = [];
@@ -103,6 +114,7 @@ function setup({
     drawSeed: () => seeds++,
     reducedMotion: () => reduced,
     shellTiming,
+    shell,
     generate,
     ...(lastLevel === undefined ? {} : { lastLevel }),
     ...(dev === undefined ? {} : { dev }),
@@ -111,6 +123,7 @@ function setup({
     onRunStart: () => runStarts++,
     onError: (e) => errors.push(e),
   });
+  inPlay.director = director;
   const tick = (n = 1) => {
     for (let i = 0; i < n; i++) director.update();
   };
@@ -678,5 +691,268 @@ describe('the director', () => {
     director.start();
     expect(machine.state).toBe('failed');
     expect(g.errors).toHaveLength(1);
+  });
+});
+
+describe('the shell states (ticket 09)', () => {
+  /** Boot with the shell on and stop in `state`; record `entersTo` at every transition. */
+  async function shellBoot(opts?: Parameters<typeof setup>[0]) {
+    const g = setup({ shell: true, ...opts });
+    const entersTo: string[] = [];
+    g.machine.onChange((to) => entersTo.push(`${to}:${String(g.director.entersTo)}`));
+    g.director.start();
+    await g.flush();
+    return Object.assign(g, { entersTo }); // keeps g's getters live
+  }
+  /** Through the Player and Title screens (each after its lock) into `descending`. */
+  const intoPlay = (g: Awaited<ReturnType<typeof shellBoot>>) => {
+    g.until('player');
+    while (!g.director.confirmPlayer(() => undefined)) g.tick();
+    while (!g.director.descend()) g.tick();
+    g.until('playing');
+  };
+
+  it('boot leads to player: entersTo is player through entering, null after', async () => {
+    const g = await shellBoot();
+    g.until('player');
+    expect(g.entersTo).toEqual(['building:null', 'entering:player', 'player:null']);
+    expect(g.director.entersTo).toBeNull();
+  });
+
+  it('player → title → descending → playing, the crane taking craneMs (54 ticks)', async () => {
+    const g = await shellBoot();
+    g.until('player');
+    g.tick(12);
+    expect(g.director.confirmPlayer(() => undefined)).toBe(true);
+    expect(g.machine.state).toBe('title');
+    g.tick(12);
+    expect(g.director.descend()).toBe(true);
+    expect(g.machine.state).toBe('descending');
+    g.tick(53);
+    expect(g.machine.state).toBe('descending');
+    g.tick();
+    expect(g.machine.state).toBe('playing');
+    expect(g.states).toEqual(['building', 'entering', 'player', 'title', 'descending', 'playing']);
+  });
+
+  it('under reduced motion the crane cuts: playing on the next tick', async () => {
+    const g = await shellBoot({ reduced: true });
+    g.until('player');
+    g.tick(12);
+    g.director.confirmPlayer(() => undefined);
+    g.tick(12);
+    g.director.descend();
+    g.tick();
+    expect(g.machine.state).toBe('playing');
+  });
+
+  it('the Player lock refuses at tick 11 and accepts at tick 12; refused, commit never runs', async () => {
+    for (const [n, accepted] of [
+      [11, false],
+      [12, true],
+    ] as const) {
+      const g = await shellBoot();
+      g.until('player');
+      g.tick(n);
+      let commits = 0;
+      expect(g.director.confirmPlayer(() => commits++)).toBe(accepted);
+      expect(commits).toBe(accepted ? 1 : 0);
+      expect(g.machine.state).toBe(accepted ? 'title' : 'player');
+    }
+  });
+
+  it('the Title lock refuses at tick 11 and accepts at tick 12', async () => {
+    for (const [n, accepted] of [
+      [11, false],
+      [12, true],
+    ] as const) {
+      const g = await shellBoot();
+      g.until('player');
+      g.tick(12);
+      g.director.confirmPlayer(() => undefined);
+      g.tick(n);
+      expect(g.director.descend()).toBe(accepted);
+      expect(g.machine.state).toBe(accepted ? 'descending' : 'title');
+    }
+  });
+
+  it('confirmPlayer runs commit before any title listener', async () => {
+    const g = await shellBoot();
+    const order: string[] = [];
+    g.machine.onChange((to) => order.push(to));
+    g.until('player');
+    g.tick(12);
+    g.director.confirmPlayer(() => order.push('commit'));
+    expect(order.slice(-2)).toEqual(['commit', 'title']);
+  });
+
+  it('the commands refuse outside their states, and commit never runs', async () => {
+    const g = await shellBoot();
+    let commits = 0;
+    g.until('entering');
+    expect(g.director.confirmPlayer(() => commits++)).toBe(false);
+    expect(g.director.descend()).toBe(false);
+    g.until('player');
+    g.tick(60);
+    expect(g.director.descend()).toBe(false);
+    expect(g.director.continue()).toBe(false);
+    g.director.confirmPlayer(() => commits++);
+    g.tick(60);
+    expect(g.director.confirmPlayer(() => commits++)).toBe(false);
+    expect(commits).toBe(1);
+    g.director.descend();
+    expect(g.director.descend()).toBe(false);
+    g.until('playing');
+    expect(g.director.confirmPlayer(() => commits++)).toBe(false);
+    expect(g.director.descend()).toBe(false);
+    expect(commits).toBe(1);
+  });
+
+  it('a press in the shell does not move the hero', async () => {
+    const g = await shellBoot();
+    g.until('player');
+    g.sim.input.press('east');
+    g.tick(30);
+    g.director.confirmPlayer(() => undefined);
+    g.tick(30);
+    g.director.descend();
+    g.tick(30);
+    expect(g.sim.snapshot().tile).toEqual({ col: 1, row: 1 });
+    g.until('playing');
+    g.tick(30);
+    expect(g.sim.snapshot().tile).toEqual({ col: 1, row: 1 }); // held through: cleared
+  });
+
+  it('a mid-run level leads to playing; the Final Win leads to title over the new run', async () => {
+    const g = await shellBoot({ lastLevel: 1 });
+    intoPlay(g);
+    g.entersTo.length = 0;
+    g.clear('east');
+    expect(g.entersTo).toEqual([
+      'leaving:null',
+      'win:null',
+      'closing:null',
+      'building:null',
+      'entering:playing',
+      'playing:null',
+    ]);
+    g.entersTo.length = 0;
+    g.walk('west', 2);
+    g.pass();
+    g.until('title');
+    expect(g.entersTo).toEqual([
+      'leaving:null',
+      'win:null',
+      'closing:null',
+      'building:null',
+      'entering:title',
+      'title:null',
+    ]);
+    expect(g.director.levelIndex).toBe(0);
+    expect(g.builds.map((b) => b.seed)).toEqual([42, g.builds[1]?.seed, 42]);
+  });
+
+  it('heroInPlay is false in the shell (and an entering leading to it), true otherwise', async () => {
+    const g = await shellBoot({ lastLevel: 0 });
+    const seen: string[] = [];
+    g.machine.onChange((to) => seen.push(`${to}:${String(g.director.heroInPlay)}`));
+    intoPlay(g);
+    g.walk('east', 2);
+    g.pass();
+    g.until('title');
+    expect(seen).toEqual([
+      'entering:false',
+      'player:false',
+      'title:false',
+      'descending:false',
+      'playing:true',
+      'leaving:true',
+      'win:true',
+      'closing:true',
+      'building:true',
+      'entering:false',
+      'title:false',
+    ]);
+  });
+
+  it('onRunStart fires once per run, on entering descending', async () => {
+    const g = await shellBoot({ lastLevel: 1 });
+    let atStart: string | null = null;
+    g.until('player');
+    g.tick(12);
+    g.director.confirmPlayer(() => undefined);
+    expect(g.runStarts).toBe(0);
+    g.machine.onChange((to) => {
+      if (to === 'descending') atStart ??= `${g.runStarts}`;
+    });
+    g.tick(12);
+    g.director.descend();
+    expect(g.runStarts).toBe(1);
+    g.until('playing');
+    g.clear('east');
+    expect(g.runStarts).toBe(1);
+    g.walk('west', 2);
+    g.pass();
+    g.until('title');
+    expect(g.runStarts).toBe(1);
+    g.tick(12);
+    g.director.descend();
+    expect(g.runStarts).toBe(2);
+    expect(atStart).not.toBeNull();
+  });
+
+  describe('?shell=off', () => {
+    it('entering leads to playing on every level; the Final Win straight into the new run', async () => {
+      const g = setup({ shell: false, lastLevel: 1 });
+      const entersTo: string[] = [];
+      g.machine.onChange((to) => {
+        if (to === 'entering') entersTo.push(String(g.director.entersTo));
+      });
+      g.director.start();
+      await g.flush();
+      g.until('playing');
+      g.clear('east');
+      g.walk('west', 2);
+      g.pass();
+      g.until('playing');
+      expect(entersTo).toEqual(['playing', 'playing', 'playing']);
+      expect(g.runStarts).toBe(2);
+      expect(g.states).not.toContain('player');
+      expect(g.states).not.toContain('title');
+    });
+  });
+
+  it('shell-on determinism: level 1 replays the same from its entering, whatever the time in the shell', async () => {
+    // Level 1 is the real generator's level 4 (a mummy and hazards) on a fixed seed.
+    const LEVEL_4 = generateLevel(4, 4242);
+    const trace = async (inShellTicks: number) => {
+      const g = await shellBoot({
+        generate: (index) => (index === 0 ? LEVEL_A : LEVEL_4),
+      });
+      g.until('player');
+      g.tick(12 + inShellTicks);
+      g.director.confirmPlayer(() => undefined);
+      g.tick(12 + inShellTicks * 2);
+      g.director.descend();
+      g.until('playing');
+      g.walk('east', 2);
+      g.pass();
+      g.until('entering');
+      const out: string[] = [];
+      for (let i = 0; i < 900; i++) {
+        const s = g.sim.snapshot();
+        const ms = g.sim.mummies().map((m) => `${m.state}@${m.to.col},${m.to.row}:${m.progress}`);
+        out.push(`${g.machine.state} ${s.tile.col},${s.tile.row} ${s.levelMs} ${ms.join(' ')}`);
+        g.tick();
+      }
+      return out;
+    };
+    const a = await trace(0);
+    const b = await trace(97);
+    expect(a[0]).toMatch(/^entering /);
+    expect(a.some((l) => l.startsWith('playing'))).toBe(true);
+    const first = a.findIndex((l, i) => l !== b[i]);
+    expect([first, b[first]]).toEqual([-1, undefined]);
+    expect(b).toEqual(a);
   });
 });

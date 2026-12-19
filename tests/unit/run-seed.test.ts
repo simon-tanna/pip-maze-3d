@@ -3,6 +3,7 @@ import { LEVEL_CONFIGS, levelSeed } from '@core/generator';
 import {
   LEVEL_COUNT,
   resolveLastLevel,
+  resolveShell,
   restartRun,
   resolveRun,
   seedForLevel,
@@ -128,5 +129,25 @@ describe('restartRun', () => {
       pinned: false,
       warnings: [],
     });
+  });
+});
+
+describe('resolveShell (dev ?shell=off)', () => {
+  const shell = (query: string) => resolveShell(new URLSearchParams(query));
+
+  it('is on without the parameter', () => {
+    expect(shell('')).toEqual({ shell: true, warnings: [] });
+    expect(shell('seed=42&level=4')).toEqual({ shell: true, warnings: [] });
+  });
+
+  it('is off with shell=off', () => {
+    expect(shell('shell=off')).toEqual({ shell: false, warnings: [] });
+  });
+
+  it('stays on and warns on any other value', () => {
+    const r = shell('shell=no');
+    expect(r.shell).toBe(true);
+    expect(r.warnings).toHaveLength(1);
+    expect(r.warnings[0]).toMatch(/shell=no/);
   });
 });

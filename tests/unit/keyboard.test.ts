@@ -71,6 +71,8 @@ describe('bindShellKeys', () => {
     bindShellKeys(target, {
       state: () => state.now,
       win: (e) => log.push(`win ${e.code ?? ''}`),
+      player: (e) => log.push(`player ${e.code ?? ''}`),
+      title: (e) => log.push(`title ${e.code ?? ''}`),
     });
     bindKeyboard(target, {
       press: (d: Dir) => log.push(`press ${d}`),
@@ -95,12 +97,41 @@ describe('bindShellKeys', () => {
     expect(h.log).toEqual(['win Space', 'win Enter']);
   });
 
-  it('consumes and drops keys in closing', () => {
-    const h = shellHarness('closing');
+  it.each(['closing', 'descending'] as const)('consumes and drops keys in %s', (state) => {
+    const h = shellHarness(state);
     const e = key('keydown', 'ArrowDown');
     h.target.dispatchEvent(e);
     expect(h.log).toEqual([]);
     expect(e.defaultPrevented).toBe(true);
+  });
+
+  it.each(['player', 'title'] as const)(
+    'routes a fresh key in %s to its screen and consumes it',
+    (state) => {
+      const h = shellHarness(state);
+      const e = key('keydown', 'ArrowUp');
+      h.target.dispatchEvent(e);
+      expect(h.log).toEqual([`${state} ArrowUp`]);
+      expect(e.defaultPrevented).toBe(true);
+    },
+  );
+
+  it('a keydown aimed at an input in player is neither prevented nor routed', () => {
+    // The shell alone: in the game the name field's own handler stops propagation, so grid
+    // input never sees a typed key either.
+    const target = new EventTarget();
+    const log: string[] = [];
+    bindShellKeys(target, {
+      state: () => 'player',
+      win: () => log.push('win'),
+      player: () => log.push('player'),
+      title: () => log.push('title'),
+    });
+    const e = key('keydown', 'KeyW'); // a movement key typed into the name field
+    Object.defineProperty(e, 'target', { value: { tagName: 'INPUT' } });
+    target.dispatchEvent(e);
+    expect(log).toEqual([]);
+    expect(e.defaultPrevented).toBe(false);
   });
 
   it.each(['loading', 'building', 'entering', 'playing', 'leaving', 'failed'] as const)(
@@ -174,7 +205,12 @@ describe('bindShellKeys', () => {
   it('unbinding removes the listener', () => {
     const target = new EventTarget();
     const log: string[] = [];
-    const unbind = bindShellKeys(target, { state: () => 'win', win: () => log.push('win') });
+    const unbind = bindShellKeys(target, {
+      state: () => 'win',
+      win: () => log.push('win'),
+      player: () => {},
+      title: () => {},
+    });
     unbind();
     target.dispatchEvent(key('keydown', 'Enter'));
     expect(log).toEqual([]);

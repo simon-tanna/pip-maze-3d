@@ -40,17 +40,20 @@ function isEditable(target: EventTarget | null): boolean {
 export type ShellKey = KeyLike & { key?: string };
 
 /**
- * The states whose keys the shell takes, each routed to its screen's handler (`closing`
- * has none: its keys are consumed and dropped). Ticket 09 adds `player`, `title` and
- * `descending`.
+ * The states whose keys the shell takes, each routed to its screen's handler
+ * (`descending` and `closing` have none: their keys are consumed and dropped).
  */
-const SHELL_STATES: readonly MachineState[] = ['win', 'closing'];
+const SHELL_STATES: readonly MachineState[] = ['player', 'title', 'descending', 'win', 'closing'];
 
 export interface ShellKeyRouter {
   /** The machine's state now (read on every key). */
   state(): MachineState;
   /** A key on the Win screen (`continue()`, which refuses inside the lock). */
   win(event: ShellKey): void;
+  /** A key on the Player screen (Enter confirms through `confirmPlayer(commit)`). */
+  player(event: ShellKey): void;
+  /** A key on the Title (Enter or Space: `descend()`, refused inside the lock). */
+  title(event: ShellKey): void;
 }
 
 /**
@@ -69,6 +72,8 @@ export function bindShellKeys(target: EventTarget, router: ShellKeyRouter): () =
     event.preventDefault();
     event.stopImmediatePropagation();
     if (state === 'win') router.win(event as ShellKey);
+    else if (state === 'player') router.player(event as ShellKey);
+    else if (state === 'title') router.title(event as ShellKey);
   };
   target.addEventListener('keydown', onKeyDown, { capture: true });
   return () => target.removeEventListener('keydown', onKeyDown, { capture: true });

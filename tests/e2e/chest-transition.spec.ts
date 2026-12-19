@@ -266,7 +266,8 @@ test('under ?last=1, level 1’s chest is the Final Win; a fresh key rebuilds th
       keys: 0,
       coins: 0, // a new run's count
     });
-    await expect(page.locator('[data-hud="coin-count"]')).toHaveText('0');
+    // The HUD shows the dev guest's balance (ticket 09): one coin a round, carried.
+    await expect(page.locator('[data-hud="coin-count"]')).toHaveText(String(round));
     const run = await page.evaluate(() => (window as unknown as Win).__game.run);
     expect(run).toMatchObject({ pinned: true, level: 1, seed: LEVEL_1.seed });
     await game.advance(300);
