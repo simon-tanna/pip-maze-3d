@@ -4,7 +4,8 @@
  * reaches the production bundle.
  *
  * - `snapshot()`: read-only state (hero tile, facing, machine state, level index, level
- *   time, …), plus the director's `stateSinceMs` (the sim time the machine's state began).
+ *   time, …), plus the director's `stateSinceMs` (the sim time the machine's state began),
+ *   `final` (this Win is the Final Win) and `winLocked` (inside the Win's input lock).
  * - `press(dir)` / `release(dir)` dispatch real `keydown` / `keyup` events on the window,
  *   so they take the same path as the keyboard (`@game/keyboard` → grid input).
  * - `pause()` stops the rAF-driven advance; `advance(ms)` runs `ceil(ms / tick)` ticks
@@ -32,7 +33,13 @@ const DIR_CODES: Readonly<Record<Dir, string>> = {
 };
 
 export interface DevSim {
-  snapshot(): SimSnapshot & { paused: boolean; levelIndex: number; stateSinceMs: number };
+  snapshot(): SimSnapshot & {
+    paused: boolean;
+    levelIndex: number;
+    stateSinceMs: number;
+    final: boolean;
+    winLocked: boolean;
+  };
   press(dir: Dir): void;
   release(dir: Dir): void;
   pause(): void;
@@ -53,7 +60,12 @@ export interface DevSim {
 export function createDevSim(
   sim: Sim,
   loop: FixedLoop,
-  game: { readonly levelIndex: number; readonly stateSinceMs: number },
+  game: {
+    readonly levelIndex: number;
+    readonly stateSinceMs: number;
+    readonly final: boolean;
+    readonly winLocked: boolean;
+  },
   target: EventTarget = window,
 ): DevSim {
   const send = (type: 'keydown' | 'keyup', dir: Dir) => {
@@ -65,6 +77,8 @@ export function createDevSim(
       paused: loop.paused,
       levelIndex: game.levelIndex,
       stateSinceMs: game.stateSinceMs,
+      final: game.final,
+      winLocked: game.winLocked,
     }),
     press: (dir) => send('keydown', dir),
     release: (dir) => send('keyup', dir),

@@ -1,14 +1,11 @@
 /**
- * Full-screen cards on `INK` (spec: State machine; Scope and run → End of slice), above
- * the iris: "Loading…" while the GLBs load, the end-of-slice card, and a load error.
- * DOM only; colours are the palette's CSS variables.
+ * Full-screen cards on `INK` (spec: State machine), above the iris: "Loading…" while the
+ * GLBs load, and a load error. DOM only; colours are the palette's CSS variables.
  */
 import './screens.css';
 
 export interface Screens {
   loading(): void;
-  /** "END OF SLICE", the run tally's coin total, "PRESS ANY KEY". */
-  ended(coins: number): void;
   error(message: string): void;
   hide(): void;
 }
@@ -33,12 +30,6 @@ export function createScreens(root: HTMLElement): Screens {
 
   return {
     loading: () => show('loading', [['screen-body', 'Loading…']]),
-    ended: (coins) =>
-      show('ended', [
-        ['screen-title', 'END OF SLICE'],
-        ['screen-coins', `COINS ${coins}`],
-        ['screen-body screen-prompt', 'PRESS ANY KEY'],
-      ]),
     error: (message) =>
       show('error', [
         ['screen-title', 'FAILED TO LOAD'],

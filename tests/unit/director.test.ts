@@ -75,6 +75,7 @@ function setup({
   const builds: LevelBuild[] = [];
   const iris: { kind: 'open' | 'close'; at: WorldXZ; ms: number }[] = [];
   const runs: RunStart[] = [];
+  let runStarts = 0;
   const errors: unknown[] = [];
   let precompiles = 0;
   let seeds = 100;
@@ -107,6 +108,7 @@ function setup({
     ...(dev === undefined ? {} : { dev }),
     ...(warn === undefined ? {} : { warn }),
     onRun: (r) => runs.push(r),
+    onRunStart: () => runStarts++,
     onError: (e) => errors.push(e),
   });
   const tick = (n = 1) => {
@@ -132,7 +134,18 @@ function setup({
     while (sim.snapshot().moving) tick();
   };
   const flush = () => new Promise((r) => setTimeout(r, 0));
-  return {
+  /** Wait out the Win's lock, then press on (`continue()`). */
+  const pass = () => {
+    until('win');
+    while (!director.continue()) tick();
+  };
+  /** The chest, the Win, and on to the next `state` (default `playing`). */
+  const clear = (dir: 'east' | 'west', state: MachineState = 'playing') => {
+    walk(dir, 2);
+    pass();
+    until(state);
+  };
+  const g = {
     machine,
     sim,
     director,
@@ -145,11 +158,17 @@ function setup({
     get precompiles() {
       return precompiles;
     },
+    get runStarts() {
+      return runStarts;
+    },
     tick,
     until,
     walk,
     flush,
+    pass,
+    clear,
   };
+  return g;
 }
 
 /** Boot to `playing` on the first level. */
@@ -272,40 +291,120 @@ describe('the director', () => {
     expect(g.sim.snapshot().tile).toEqual({ col: 1, row: 1 });
   });
 
-  it('opening the chest clears input, leaves, waits 350 ms, then irises closed on the chest', async () => {
+  it('opening the chest clears input, leaves, and goes to the Win after 350 ms with the iris open', async () => {
     const g = await playing();
     let openedAt = NaN;
     g.sim.on('chestOpened', () => (openedAt = g.sim.snapshot().simMs));
     g.walk('east', 2);
     expect(g.machine.state).toBe('leaving');
     expect(g.sim.snapshot().moving).toBe(false);
-    expect(g.iris.filter((i) => i.kind === 'close')).toEqual([]);
-    g.until('building'); // after delay + iris
+    g.until('win');
     const wait = g.sim.snapshot().simMs - openedAt;
-    expect(wait).toBeLessThan(
-      TRANSITION_TIMING.chestDelayMs + TRANSITION_TIMING.irisMs + TICK_MS + 1e-6,
-    );
-    expect(wait).toBeGreaterThanOrEqual(
-      TRANSITION_TIMING.chestDelayMs + TRANSITION_TIMING.irisMs - 1e-6,
-    );
+    expect(wait).toBeGreaterThanOrEqual(TRANSITION_TIMING.chestDelayMs - 1e-6);
+    expect(wait).toBeLessThan(TRANSITION_TIMING.chestDelayMs + TICK_MS + 1e-6);
+    expect(g.director.final).toBe(false);
+    g.tick(600); // 10 s: the Win waits for a key, with the iris still open
+    expect(g.machine.state).toBe('win');
+    expect(g.iris.filter((i) => i.kind === 'close')).toEqual([]);
+  });
+
+  it('continue() closes the iris on the chest over irisMs, then builds the next level', async () => {
+    const g = await playing();
+    g.walk('east', 2);
+    g.until('win');
+    g.tick(30);
+    expect(g.director.continue()).toBe(true);
+    expect(g.machine.state).toBe('closing');
     expect(g.iris.at(-1)).toEqual({
       kind: 'close',
       at: tileToWorld(3, 1),
       ms: TRANSITION_TIMING.irisMs,
     });
+    const ms = g.until('building');
+    expect(ms).toBeGreaterThanOrEqual(TRANSITION_TIMING.irisMs - 1e-6);
+    expect(ms).toBeLessThan(TRANSITION_TIMING.irisMs + TICK_MS + 1e-6);
+    expect(g.director.levelIndex).toBe(1);
   });
 
-  it('a press during leaving does not move the hero (input is locked)', async () => {
+  it('continue() refuses (false, nothing moves) outside the Win', async () => {
+    const g = await playing();
+    expect(g.director.continue()).toBe(false);
+    expect(g.machine.state).toBe('playing');
+    g.walk('east', 2);
+    expect(g.machine.state).toBe('leaving');
+    expect(g.director.continue()).toBe(false);
+    g.pass();
+    expect(g.machine.state).toBe('closing');
+    expect(g.director.continue()).toBe(false);
+    expect(g.iris.filter((i) => i.kind === 'close')).toHaveLength(1);
+  });
+
+  describe('the Win lock, in ticks from entering win', () => {
+    /** Tick `n` times into the Win, then try `continue()`. */
+    async function tryAt(n: number, opts?: Parameters<typeof setup>[0]) {
+      const g = await playing(opts);
+      g.walk('east', 2);
+      g.until('win');
+      g.tick(n);
+      const locked = g.director.winLocked;
+      return { g, locked, accepted: g.director.continue() };
+    }
+
+    it('refuses at tick 11 (183.3 ms) and accepts at tick 12 (200 ms)', async () => {
+      expect(await tryAt(11)).toMatchObject({ locked: true, accepted: false });
+      expect(await tryAt(12)).toMatchObject({ locked: false, accepted: true });
+    });
+
+    it('a refused key uses nothing up: the next one after the lock still continues', async () => {
+      const g = await playing();
+      g.walk('east', 2);
+      g.until('win');
+      for (let i = 0; i < 11; i++) {
+        expect(g.director.continue()).toBe(false);
+        g.tick();
+      }
+      expect(g.machine.state).toBe('win');
+      g.tick();
+      expect(g.director.continue()).toBe(true);
+    });
+
+    it('the Final Win refuses at tick 59 and accepts at tick 60 (1000 ms)', async () => {
+      expect(await tryAt(59, { lastLevel: 0 })).toMatchObject({ locked: true, accepted: false });
+      const at60 = await tryAt(60, { lastLevel: 0 });
+      expect(at60).toMatchObject({ locked: false, accepted: true });
+      expect(at60.g.director.final).toBe(true);
+    });
+
+    it('reads the locks live from shellTiming', async () => {
+      const timing = { ...SHELL_TIMING, winLockMs: 500 };
+      expect(await tryAt(29, { shellTiming: () => timing })).toMatchObject({ accepted: false });
+      expect(await tryAt(30, { shellTiming: () => timing })).toMatchObject({ accepted: true });
+    });
+
+    it('winLocked is false outside the Win', async () => {
+      const g = await playing();
+      expect(g.director.winLocked).toBe(false);
+      g.walk('east', 2);
+      expect(g.machine.state).toBe('leaving');
+      expect(g.director.winLocked).toBe(false);
+    });
+  });
+
+  it('a press during leaving and the Win does not move the hero (input is locked)', async () => {
     const g = await playing();
     g.walk('east', 2);
     g.sim.input.press('west');
     g.tick(5);
+    expect(g.sim.snapshot().tile).toEqual({ col: 3, row: 1 });
+    g.until('win');
+    g.tick(30);
     expect(g.sim.snapshot().tile).toEqual({ col: 3, row: 1 });
   });
 
   it('leaving level 0 builds level 1 with levelSeed, resets camera lag, no second precompile', async () => {
     const g = await playing();
     g.walk('east', 2);
+    g.pass();
     g.until('building');
     expect(g.director.levelIndex).toBe(1);
     expect(g.builds[1]).toMatchObject({ index: 1, level: LEVEL_B });
@@ -321,55 +420,54 @@ describe('the director', () => {
       'entering',
       'playing',
       'leaving',
+      'win',
+      'closing',
       'building',
       'entering',
       'playing',
     ]);
+    expect(g.director.final).toBe(false);
   });
 
-  it('by default the end card follows the last level: levels 0 … LEVEL_COUNT − 1 play, then ended', async () => {
+  it('by default the Final Win follows the last level: levels 0 … LEVEL_COUNT − 1 play, then the Final Win', async () => {
     const g = await playing();
     const last = LEVEL_COUNT - 1;
     for (let index = 1; index <= last; index++) {
-      g.walk(index === 1 ? 'east' : 'west', 2);
-      g.until('playing');
+      g.clear(index === 1 ? 'east' : 'west');
       expect(g.director.levelIndex).toBe(index);
+      expect(g.director.final).toBe(false);
     }
     g.walk('west', 2);
-    g.until('ended');
+    g.until('win');
     expect(g.director.levelIndex).toBe(last);
+    expect(g.director.final).toBe(true);
     expect(g.builds.map((b) => b.index)).toEqual(Array.from({ length: LEVEL_COUNT }, (_, i) => i));
   });
 
-  it('opening the last level’s chest (lastLevel 1, as dev ?last=1) ends the slice: keys reset, coins kept, input cleared', async () => {
+  it('the last level’s chest (lastLevel 1, as dev ?last=1) is the Final Win: final through win and closing, and a grid press does nothing', async () => {
     const g = await playing({ lastLevel: 1 });
-    g.walk('east', 2);
-    g.until('playing');
+    g.clear('east');
     g.walk('west', 2);
-    expect(g.sim.snapshot().keys).toBe(1);
-    g.until('ended');
-    expect(g.director.levelIndex).toBe(1);
-    expect(g.sim.snapshot().keys).toBe(0);
+    g.until('win');
+    expect(g.director.final).toBe(true);
     g.sim.input.press('east');
-    g.tick(10);
-    expect(g.machine.state).toBe('ended');
+    g.tick(100);
+    expect(g.machine.state).toBe('win');
+    expect(g.sim.snapshot().tile).toEqual({ col: 1, row: 1 });
+    expect(g.director.continue()).toBe(true);
+    expect(g.director.final).toBe(true);
+    g.until('building');
+    expect(g.director.final).toBe(false);
   });
 
-  it('restart() acts only while ended', async () => {
-    const g = await playing();
-    expect(g.director.restart()).toBe(false);
-    expect(g.machine.state).toBe('playing');
-  });
-
-  it('a pinned restart rebuilds the pinned level with the same seed, twice', async () => {
+  it('a pinned Final Win rebuilds the pinned level with the same seed, twice', async () => {
     const pinned1 = { ...PINNED, level: 1 };
     const g = await playing({ run: pinned1, lastLevel: 1 });
     expect(g.builds[0]).toMatchObject({ index: 1, seed: 42 });
     for (let i = 0; i < 2; i++) {
       g.walk('west', 2);
-      g.until('ended');
-      expect(g.director.restart()).toBe(true);
-      expect(g.machine.state).toBe('building');
+      g.pass();
+      g.until('building');
       expect(g.builds.at(-1)).toMatchObject({ index: 1, seed: 42 });
       g.until('playing');
     }
@@ -377,30 +475,97 @@ describe('the director', () => {
     expect(g.precompiles).toBe(1);
   });
 
-  it('an unpinned restart starts at level 0 with a fresh base seed and reports the run', async () => {
+  it('an unpinned Final Win starts at level 0 with a fresh base seed and reports the run', async () => {
     const g = await playing({ run: UNPINNED, lastLevel: 1 });
-    g.walk('east', 2);
-    g.until('playing');
+    g.clear('east');
     const level1Seed = g.builds[1]?.seed;
     g.walk('west', 2);
-    g.until('ended');
-    g.director.restart();
+    g.pass();
+    expect(g.runs).toEqual([]); // not before the iris has closed
+    g.until('building');
     expect(g.runs).toEqual([{ base: 100, level: 0, seed: 100, pinned: false, warnings: [] }]);
     expect(g.builds.at(-1)).toMatchObject({ index: 0, seed: 100 });
     expect(g.director.run.base).toBe(100);
     g.until('playing');
     g.walk('east', 2);
+    g.pass();
     g.until('building');
     expect(g.builds.at(-1)?.seed).not.toBe(level1Seed);
+  });
+
+  it('onRunStart fires once per run, as the run’s first level starts playing', async () => {
+    const g = setup({ lastLevel: 1 });
+    g.director.start();
+    await g.flush();
+    g.until('entering');
+    expect(g.runStarts).toBe(0);
+    g.until('playing');
+    expect(g.runStarts).toBe(1);
+    g.clear('east'); // level 1: the same run
+    expect(g.runStarts).toBe(1);
+    g.walk('west', 2);
+    g.pass();
+    g.until('entering');
+    expect(g.runStarts).toBe(1);
+    g.until('playing'); // the Final Win's new run
+    expect(g.runStarts).toBe(2);
+  });
+
+  it('the hazard clock is frozen from leaving through the Win and closing (5 s in win): flames and mummies hold', async () => {
+    // Level A's corridor over a mummy's patrol row, joined at (1,2), with a flame at (5,3).
+    const CLOCKED: Level = {
+      map: [
+        [1, 1, 1, 1, 1, 1, 1],
+        [1, 2, 0, 3, 1, 1, 1],
+        [1, 0, 1, 1, 1, 1, 1],
+        [1, 0, 0, 0, 0, 0, 1],
+        [1, 1, 1, 1, 1, 1, 1],
+      ],
+      key: { col: 2, row: 1 },
+      key2: null,
+      coins: [],
+      traps: [
+        { type: 'flame', col: 5, row: 3 },
+        { type: 'mummy', col: 3, row: 3, patrolCols: [1, 5] },
+      ],
+      exitCol: 3,
+      exitRow: 1,
+    };
+    const g = await playing({ generate: (index) => (index === 0 ? CLOCKED : LEVEL_B) });
+    g.sim.ignoreHazards = true;
+    const levelMs: Partial<Record<MachineState, number>> = {};
+    g.machine.onChange((to) => {
+      if (to === 'leaving' || to === 'win' || to === 'closing' || to === 'building') {
+        levelMs[to] = g.sim.snapshot().levelMs; // `building`: before `sim.load` resets it
+      }
+    });
+    g.tick(60); // let the mummy and the flame move first
+    g.walk('east', 2);
+    g.until('win');
+    const flames = g.sim.flames();
+    const mummies = g.sim.mummies();
+    const where = g.sim.mummyPosition(0, 0);
+    expect(mummies).toHaveLength(1);
+    g.tick(300); // 5 s reading the Win
+    expect(g.sim.flames()).toEqual(flames);
+    expect(g.sim.mummies()).toEqual(mummies);
+    expect(g.sim.mummyPosition(0, 0)).toEqual(where);
+    g.pass();
+    g.until('building');
+    expect(levelMs.leaving).toBeGreaterThan(1000);
+    expect(levelMs.win).toBe(levelMs.leaving);
+    expect(levelMs.closing).toBe(levelMs.leaving);
+    expect(levelMs.building).toBe(levelMs.leaving);
   });
 
   it('under reduced motion the iris is an instant cut', async () => {
     const g = await playing({ reduced: true });
     expect(g.iris[0]?.ms).toBe(0);
     g.walk('east', 2);
-    const wait = g.until('building');
-    expect(wait).toBeLessThan(TRANSITION_TIMING.chestDelayMs + TICK_MS + 1e-6);
+    g.pass();
     expect(g.iris.at(-1)?.ms).toBe(0);
+    g.tick();
+    expect(g.machine.state).toBe('building');
     g.tick();
     expect(g.machine.state).toBe('entering');
     g.tick();
@@ -430,8 +595,7 @@ describe('the director', () => {
       await g.flush();
       g.until('playing');
       g.walk('east', 2);
-      g.until('ended');
-      g.director.restart();
+      g.pass();
       g.until('entering');
       g.director.fail(new Error('late'));
       expect(seen.map((s) => s.to)).toEqual([
@@ -439,7 +603,8 @@ describe('the director', () => {
         'entering',
         'playing',
         'leaving',
-        'ended',
+        'win',
+        'closing',
         'building',
         'entering',
         'failed',
@@ -455,33 +620,18 @@ describe('the director', () => {
       await g.flush();
       g.until('playing');
       g.walk('east', 2);
-      g.until('ended');
-      const since = (to: MachineState) => seen.find((s) => s.to === to)?.since ?? NaN;
+      g.pass();
+      g.until('building');
+      const since = (to: MachineState, nth = 0) =>
+        seen.filter((s) => s.to === to)[nth]?.since ?? NaN;
       const ticks = (ms: number) => Math.round(ms / TICK_MS);
       expect(since('building')).toBe(0); // start() runs before the first tick
       expect(ticks(since('playing') - since('entering'))).toBe(26); // irisMs 420 → 26 ticks
-      // chestDelayMs 350 is 21 ticks, then the iris closes over 26.
-      expect(ticks(since('ended') - since('leaving'))).toBe(21 + 26);
+      // chestDelayMs 350 is 21 ticks; the Final Win's lock is 60; the iris closes over 26.
+      expect(ticks(since('win') - since('leaving'))).toBe(21);
+      expect(ticks(since('closing') - since('win'))).toBe(60);
+      expect(ticks(since('building', 1) - since('closing'))).toBe(26);
     });
-  });
-
-  it('takes the shell timing as an option it does not read yet', async () => {
-    let reads = 0;
-    const g = await playing({
-      shellTiming: () => {
-        reads++;
-        return {
-          craneMs: 900,
-          playerLockMs: 200,
-          titleLockMs: 200,
-          winLockMs: 200,
-          finalLockMs: 1000,
-        };
-      },
-    });
-    g.walk('east', 2);
-    g.until('playing');
-    expect(reads).toBe(0);
   });
 
   it('a precompile rejection fails the machine and reports the error', async () => {

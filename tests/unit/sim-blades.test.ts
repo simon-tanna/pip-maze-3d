@@ -131,6 +131,8 @@ describe('blades on the hazard clock', () => {
     g.until(400);
     expect(g.sim.blades()[0]?.angle).toBeCloseTo(-180 + (g.sim.snapshot().levelMs - 400) * 0.225);
     g.machine.go('leaving');
+    g.machine.go('win');
+    g.machine.go('closing');
     g.machine.go('building');
     g.sim.load({ map: MAP, coins: [], key: { col: 1, row: 2 }, key2: null, blades: [] });
     expect(g.sim.blades()).toEqual([]);

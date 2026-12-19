@@ -5,14 +5,15 @@ import { createCameraRig } from '@render/camera-rig';
 import { createShellCamera, shellPose } from '@render/shell-camera';
 import type { ShellShot } from '@render/shell-camera';
 
-/** Every state today's machine has (ticket 07: no move overrides the rig yet). */
+/** Every state today's machine has (no move overrides the rig until ticket 11). */
 const STATES: readonly MachineState[] = [
   'loading',
   'building',
   'entering',
   'playing',
   'leaving',
-  'ended',
+  'win',
+  'closing',
   'failed',
 ];
 

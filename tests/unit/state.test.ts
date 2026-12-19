@@ -23,25 +23,29 @@ describe('game state machine', () => {
 });
 
 describe('the full machine', () => {
-  const PATH = ['building', 'entering', 'playing', 'leaving', 'ended'] as const;
+  const PATH = ['building', 'entering', 'playing', 'leaving', 'win', 'closing'] as const;
   const walk = (...states: MachineState[]) => {
     const machine = createGameState();
     for (const s of states) machine.go(s);
     return machine;
   };
 
-  it('loops playing → leaving → building, and leaving → ended → building', () => {
-    const m = walk('building', 'entering', 'playing', 'leaving', 'building', 'entering');
-    m.go('playing');
-    m.go('leaving');
-    m.go('ended');
+  it('loops playing → leaving → win → closing → building', () => {
+    const m = walk(...PATH, 'building', 'entering', 'playing', 'leaving', 'win', 'closing');
     m.go('building');
     expect(m.state).toBe('building');
   });
 
-  it('refuses playing → ended and ended → playing', () => {
-    expect(() => walk('building', 'entering', 'playing', 'ended')).toThrow();
-    expect(() => walk(...PATH, 'playing')).toThrow();
+  it('refuses leaving → building (every chest goes through the Win)', () => {
+    expect(() => walk('building', 'entering', 'playing', 'leaving', 'building')).toThrow(
+      /leaving → building/,
+    );
+  });
+
+  it('refuses skipping or reversing the Win: playing → win, win → building, closing → win', () => {
+    expect(() => walk('building', 'entering', 'playing', 'win')).toThrow();
+    expect(() => walk('building', 'entering', 'playing', 'leaving', 'win', 'building')).toThrow();
+    expect(() => walk(...PATH, 'win')).toThrow();
   });
 
   it.each(['loading', ...PATH] as const)('reaches failed from %s; failed is terminal', (from) => {

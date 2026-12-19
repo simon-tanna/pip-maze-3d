@@ -186,6 +186,8 @@ describe('loading the next level', () => {
     walkTo(sim, 'east', 2);
     expect(sim.snapshot()).toMatchObject({ keys: 1, tile: { col: 3, row: 1 } });
     machine.go('leaving');
+    machine.go('win');
+    machine.go('closing');
     machine.go('building');
     sim.load(LEVEL_B);
     expect(sim.snapshot()).toMatchObject({
@@ -208,6 +210,8 @@ describe('loading the next level', () => {
     expect(sim.snapshot().coins).toBe(1);
     const before = sim.snapshot().simMs;
     machine.go('leaving');
+    machine.go('win');
+    machine.go('closing');
     machine.go('building');
     sim.load(LEVEL_B);
     expect(sim.snapshot().coins).toBe(1);

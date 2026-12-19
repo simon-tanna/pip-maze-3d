@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Dir } from '@core/grid-input';
-import { bindKeyboard, bindRestart } from '@game/keyboard';
+import { bindKeyboard, bindShellKeys } from '@game/keyboard';
+import type { MachineState } from '@game/state';
 
 /** A keyboard-shaped event; Node has `Event` but no `KeyboardEvent`. */
 const key = (type: 'keydown' | 'keyup', code: string, repeat = false) =>
@@ -61,54 +62,85 @@ describe('bindKeyboard', () => {
   });
 });
 
-describe('bindRestart', () => {
-  function restartHarness(state: { ended: boolean }) {
+describe('bindShellKeys', () => {
+  /** The shell's keys bound before grid input, as `main.ts` binds them. */
+  function shellHarness(initial: MachineState) {
     const target = new EventTarget();
     const log: string[] = [];
-    bindRestart(target, {
-      ended: () => state.ended,
-      restart: () => {
-        log.push('restart');
-        return true;
-      },
+    const state = { now: initial };
+    bindShellKeys(target, {
+      state: () => state.now,
+      win: (e) => log.push(`win ${e.code ?? ''}`),
     });
     bindKeyboard(target, {
       press: (d: Dir) => log.push(`press ${d}`),
       release: () => {},
       clear: () => {},
     });
-    return { target, log };
+    return { target, log, state };
   }
 
-  it('restarts on a fresh key press while ended and consumes the key', () => {
-    const h = restartHarness({ ended: true });
+  it('routes a fresh key in win to the Win screen and consumes it (grid input never sees it)', () => {
+    const h = shellHarness('win');
     const e = key('keydown', 'ArrowUp');
     h.target.dispatchEvent(e);
-    expect(h.log).toEqual(['restart']);
+    expect(h.log).toEqual(['win ArrowUp']);
     expect(e.defaultPrevented).toBe(true);
   });
 
-  it('is persistent: every fresh press while ended restarts', () => {
-    const h = restartHarness({ ended: true });
+  it('routes every fresh press in win (a refused one uses nothing up)', () => {
+    const h = shellHarness('win');
     h.target.dispatchEvent(key('keydown', 'Space'));
-    h.target.dispatchEvent(key('keydown', 'KeyQ'));
-    expect(h.log).toEqual(['restart', 'restart']);
+    h.target.dispatchEvent(key('keydown', 'Enter'));
+    expect(h.log).toEqual(['win Space', 'win Enter']);
+  });
+
+  it('consumes and drops keys in closing', () => {
+    const h = shellHarness('closing');
+    const e = key('keydown', 'ArrowDown');
+    h.target.dispatchEvent(e);
+    expect(h.log).toEqual([]);
+    expect(e.defaultPrevented).toBe(true);
+  });
+
+  it.each(['loading', 'building', 'entering', 'playing', 'leaving', 'failed'] as const)(
+    'consumes nothing in %s: the key reaches grid input as before',
+    (state) => {
+      const h = shellHarness(state);
+      h.target.dispatchEvent(key('keydown', 'ArrowUp'));
+      expect(h.log).toEqual(['press north']);
+    },
+  );
+
+  it('follows the state live', () => {
+    const h = shellHarness('playing');
+    h.target.dispatchEvent(key('keydown', 'ArrowUp'));
+    h.state.now = 'win';
+    h.target.dispatchEvent(key('keydown', 'ArrowUp'));
+    expect(h.log).toEqual(['press north', 'win ArrowUp']);
+  });
+
+  it('never consumes or routes a key aimed at an editable element', () => {
+    const h = shellHarness('win');
+    const editables = [{ tagName: 'INPUT' }, { tagName: 'TEXTAREA' }, { tagName: 'SELECT' }];
+    editables.push({ tagName: 'DIV', isContentEditable: true } as { tagName: string });
+    for (const aimed of editables) {
+      const e = key('keydown', 'KeyQ'); // not a grid key: grid input leaves it alone too
+      Object.defineProperty(e, 'target', { value: aimed });
+      h.target.dispatchEvent(e);
+      expect(e.defaultPrevented).toBe(false);
+    }
+    expect(h.log.filter((l) => l.startsWith('win'))).toEqual([]);
   });
 
   it('ignores repeats (a held arrow from the last step)', () => {
-    const h = restartHarness({ ended: true });
+    const h = shellHarness('win');
     h.target.dispatchEvent(key('keydown', 'ArrowUp', true));
-    expect(h.log).toEqual([]);
-  });
-
-  it('does nothing outside ended: the key reaches grid input', () => {
-    const h = restartHarness({ ended: false });
-    h.target.dispatchEvent(key('keydown', 'ArrowUp'));
-    expect(h.log).toEqual(['press north']);
+    expect(h.log.filter((l) => l.startsWith('win'))).toEqual([]);
   });
 
   it('ignores modifier-only presses and leaves them unconsumed', () => {
-    const h = restartHarness({ ended: true });
+    const h = shellHarness('win');
     for (const code of ['ShiftLeft', 'ControlRight', 'AltLeft', 'MetaLeft', 'CapsLock']) {
       const e = key('keydown', code);
       h.target.dispatchEvent(e);
@@ -118,7 +150,7 @@ describe('bindRestart', () => {
   });
 
   it('leaves browser shortcuts alone (Meta/Ctrl/Alt chords, F-keys)', () => {
-    const h = restartHarness({ ended: true });
+    const h = shellHarness('win');
     const chords = [
       Object.assign(key('keydown', 'KeyR'), { metaKey: true }),
       Object.assign(key('keydown', 'KeyR'), { ctrlKey: true }),
@@ -133,9 +165,18 @@ describe('bindRestart', () => {
     expect(h.log).toEqual([]);
   });
 
-  it('still restarts on a Shift-held letter', () => {
-    const h = restartHarness({ ended: true });
+  it('still routes a Shift-held letter', () => {
+    const h = shellHarness('win');
     h.target.dispatchEvent(Object.assign(key('keydown', 'KeyR'), { shiftKey: true }));
-    expect(h.log).toEqual(['restart']);
+    expect(h.log).toEqual(['win KeyR']);
+  });
+
+  it('unbinding removes the listener', () => {
+    const target = new EventTarget();
+    const log: string[] = [];
+    const unbind = bindShellKeys(target, { state: () => 'win', win: () => log.push('win') });
+    unbind();
+    target.dispatchEvent(key('keydown', 'Enter'));
+    expect(log).toEqual([]);
   });
 });

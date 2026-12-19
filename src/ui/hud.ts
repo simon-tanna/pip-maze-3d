@@ -62,6 +62,8 @@ export interface Hud {
   /** Build the chamber's panels (each level). */
   level(level: HudLevel): void;
   coin(event: { world: WorldXZ; total: number }): void;
+  /** Show `n` coins at once, with no flight or pop (a new run resets the figure). */
+  setCoins(n: number): void;
   key(event: { world: WorldXZ; index: number }): void;
   keyLost(): void;
   toast(text: string): void;
@@ -209,6 +211,9 @@ export function createHud(opts: HudOptions): Hud {
         pop([coinIcon, coinCount]);
         plusOne();
       });
+    },
+    setCoins(n) {
+      coinCount.textContent = String(n);
     },
     key({ world, index }) {
       const id = slots.launch(index);

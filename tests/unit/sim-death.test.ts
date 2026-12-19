@@ -290,6 +290,8 @@ describe('loading a level resets hazards', () => {
     g.stepTo('east');
     expect(g.sim.snapshot().dying).toBe(true);
     g.machine.go('leaving');
+    g.machine.go('win');
+    g.machine.go('closing');
     g.machine.go('building');
     g.sim.load({
       map: MAP,
