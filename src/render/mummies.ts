@@ -23,8 +23,12 @@
  * - **Crumble.** From the kill time (`died`): squash to `crumbleSquash`, sink `crumbleSink`
  *   and the eyes go out over `crumbleMs` (`crumbleAt`), then it hides. The dust is `fx`'s
  *   (`mummyDust`, wired in `main.ts`).
+ * - **Sidestep** (M3 ticket 04): two live mummies that meet are drawn stepped apart
+ *   (`mummy-sidestep.ts`, from the interpolated sim positions), the lower rank yielding.
+ *   Only the drawn transform moves: the sim, the contact kill and the overlay keep the sim
+ *   position, and the gait and the alert turn read it too.
  * - `anchors(i)`: the crown and eye world positions, read off the skeleton, for ticket 12's
- *   pops and edge markers.
+ *   pops and edge markers. They follow the drawn (sidestepped) body.
  * - `truth` adds the dev ground-truth overlay (`G`): each live mummy's contact circle, the
  *   0.8 m within which a hero's centre dies (ADR 0005, `bodiesTouch`), in the truth slab's
  *   material, so it adds no program.
@@ -57,11 +61,14 @@ import { clamp01 } from '@core/ease';
 import { LEVEL_CONFIGS } from '@core/generator';
 import { TILE_SIZE, tileToWorld } from '@core/grid';
 import type { GridPos, WorldXZ } from '@core/grid';
+import { DIR_DELTA } from '@core/grid-input';
 import { MUMMY_TIMING } from '@core/mummy-ai';
 import type { MummyState } from '@core/mummy-ai';
 import type { MummyNow } from '@game/sim';
 import { blobTexture, facingYaw } from './hero';
 import { look } from './look';
+import { sidesteps } from './mummy-sidestep';
+import type { Sidestep, SidestepMummy } from './mummy-sidestep';
 import { color } from './palette';
 import { TRUTH_MATERIAL } from './truth-slab';
 
@@ -217,6 +224,7 @@ export interface MummyPose {
   /** Each clip's weight and time (s) as applied. */
   weights: Record<MummyClip, number>;
   times: Record<MummyClip, number>;
+  /** The drawn body yaw, the sidestep's shoulder turn included. */
   yaw: number;
   eyeGlow: number;
   visible: boolean;
@@ -486,6 +494,23 @@ function stepProgress(now: MummyNow, at: WorldXZ): number {
   return clamp01(Math.hypot(at.x - a.x, at.z - a.z) / TILE_SIZE);
 }
 
+const NO_SIDESTEP: Sidestep = { x: 0, z: 0, yaw: 0 };
+
+/**
+ * A mummy as the sidestep sees it: its drawn sim position, and its direction of travel (the
+ * step's; its facing when standing). Live means alive: a crumbling mummy takes no part.
+ */
+const sidestepInput =
+  (frame: MummyFrame) =>
+  (now: MummyNow): SidestepMummy => {
+    const { x, z } = frame.position(now.index);
+    let dx = now.to.col - now.from.col;
+    let dz = now.to.row - now.from.row;
+    if (dx === 0 && dz === 0) ({ dCol: dx, dRow: dz } = DIR_DELTA[now.facing]);
+    const len = Math.hypot(dx, dz);
+    return { x, z, state: now.state, dirX: dx / len, dirZ: dz / len, live: now.alive };
+  };
+
 export function createMummiesView(
   characters: readonly Character[],
   opts: MummiesViewOptions = {},
@@ -547,7 +572,7 @@ export function createMummiesView(
     }
   };
 
-  const drawSlot = (s: Slot, now: MummyNow, frame: MummyFrame) => {
+  const drawSlot = (s: Slot, now: MummyNow, frame: MummyFrame, side: Sidestep) => {
     const m = look.mummy;
     const t = frame.levelMs;
     const at = frame.position(now.index);
@@ -627,16 +652,23 @@ export function createMummiesView(
     s.blob.scale.setScalar(2 * m.blobRadius * crumble.squash);
     s.blob.material.opacity = m.blobOpacity * crumble.eyes;
 
-    s.holder.position.set(at.x, 0, at.z);
+    s.holder.position.set(at.x + side.x, 0, at.z + side.z);
     s.holder.scale.setScalar(1);
-    s.body.rotation.y = yaw;
+    s.body.rotation.y = yaw + side.yaw;
     s.body.position.y = -crumble.sink;
     s.body.scale.set(1, crumble.squash, 1);
     s.shown = crumble.visible;
     s.anchored = crumble.visible && now.alive;
     s.holder.visible = crumble.visible || s.warming;
     if (!crumble.visible && s.warming) s.holder.scale.setScalar(0);
-    s.pose = { clip, weights, times, yaw, eyeGlow: glow, visible: crumble.visible };
+    s.pose = {
+      clip,
+      weights,
+      times,
+      yaw: yaw + side.yaw,
+      eyeGlow: glow,
+      visible: crumble.visible,
+    };
   };
 
   const worldPoint = (s: Slot, local: Vector3): Point3 => {
@@ -653,6 +685,7 @@ export function createMummiesView(
     update(mummies, frame) {
       blobAlpha.paint(look.mummy.blobFalloff);
       const n = Math.min(mummies.length, MUMMY_CAPACITY);
+      const sides = sidesteps(mummies.slice(0, n).map(sidestepInput(frame)), look.mummy);
       for (let i = 0; i < MUMMY_CAPACITY; i++) {
         const s = slots[i];
         const now = i < n ? mummies[i] : undefined;
@@ -663,7 +696,7 @@ export function createMummiesView(
           if (circle) circle.visible = false;
           continue;
         }
-        drawSlot(s, now, frame);
+        drawSlot(s, now, frame, sides[i] ?? NO_SIDESTEP);
         if (circle) {
           const { x, z } = frame.position(now.index);
           circle.visible = this.showTruth && now.alive;

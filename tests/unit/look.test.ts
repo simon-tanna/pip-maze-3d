@@ -130,6 +130,12 @@ describe('look', () => {
       blobRadius: 0.5,
       blobOpacity: 0.55,
       blobFalloff: 1.5,
+      // M3 ticket 04: the sidestep (the mummies-meet ticket's reach, touch and limits).
+      sidestepReach: 2,
+      sidestepTouch: 0.8,
+      sidestepMax: 0.6,
+      sidestepChaseMax: 0.3,
+      sidestepYaw: 0.2,
     });
   });
 

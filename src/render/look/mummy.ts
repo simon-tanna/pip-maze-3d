@@ -91,6 +91,19 @@ export const mummy = section(
     blobRadius: 0.5,
     blobOpacity: 0.55,
     blobFalloff: 1.5,
+    /**
+     * M3 ticket 04, the sidestep (`mummy-sidestep.ts`; the mummies-meet ticket's decision:
+     * change the reach, touch and limits only with a decision). Two centres closer than
+     * `sidestepReach` (m) start to step apart, fully at `sidestepTouch` (`bodiesTouch`); the
+     * yielder steps up to `sidestepMax` (a tile less the body radius, so never into a wall),
+     * a chaser never more than `sidestepChaseMax` (under the body radius, so its drawn body
+     * still covers what kills); `sidestepYaw` (rad) is the shoulder turn at a full step.
+     */
+    sidestepReach: 2,
+    sidestepTouch: 0.8,
+    sidestepMax: 0.6,
+    sidestepChaseMax: 0.3,
+    sidestepYaw: 0.2,
   },
   {
     height: [1.4, 2.4, 0.01],
@@ -150,5 +163,10 @@ export const mummy = section(
     blobRadius: [0.1, 1, 0.01],
     blobOpacity: [0, 1, 0.01],
     blobFalloff: [0.5, 4, 0.1],
+    sidestepReach: [1, 4, 0.05],
+    sidestepTouch: [0, 2, 0.05],
+    sidestepMax: [0, 1, 0.01],
+    sidestepChaseMax: [0, 0.4, 0.01],
+    sidestepYaw: [0, 0.6, 0.01],
   },
 );

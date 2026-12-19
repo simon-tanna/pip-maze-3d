@@ -479,6 +479,58 @@ describe('mummies view: the model in the level', () => {
     expect(circle().visible).toBe(false);
   });
 
+  it('two mummies that meet are drawn apart; the chaser near its line, the anchors on the body', () => {
+    const v = view({ truth: true });
+    v.build([]);
+    v.showTruth = true;
+    // A chaser and a returner walking north, 0.5 m apart: inside the 0.8 m contact.
+    const sim: WorldXZ[] = [AT, { x: AT.x + 0.5, z: AT.z }];
+    const both = [
+      mummy('chase', { index: 0, facing: 'north' }),
+      mummy('return', { index: 1, facing: 'north' }),
+    ];
+    v.update(both, { levelMs: 0, position: (i) => sim[i] ?? AT });
+    // By slot (the GLB's own primitives are named `mummy_1`… too, so not by name).
+    const holder = (i: number) =>
+      (v.group.getObjectByName('mummies') as Group).children[i] as Group;
+    const drawn = [0, 1].map((i) => {
+      const { position } = holder(i);
+      return { x: position.x, z: position.z };
+    });
+    const [c, r] = drawn as [WorldXZ, WorldXZ];
+    const [simC, simR] = sim as [WorldXZ, WorldXZ];
+    expect(Math.hypot(r.x - c.x, r.z - c.z)).toBeGreaterThan(
+      Math.hypot(simR.x - simC.x, simR.z - simC.z) + 0.5,
+    );
+    expect(Math.hypot(c.x - simC.x, c.z - simC.z)).toBeLessThanOrEqual(0.3);
+    // The returner yields east (away from the chaser), the whole 0.6 m.
+    expect(r.x - simR.x).toBeCloseTo(0.6, 6);
+    // Pops and markers ride the drawn body: facing north, the crown is over its centre.
+    for (const [i, at] of drawn.entries()) {
+      const a = v.anchors(i);
+      if (!a) throw new Error(`no anchors for ${i}`);
+      expect(a.head.x).toBeCloseTo(at.x, 1);
+      expect(Math.abs(a.head.z - at.z)).toBeLessThan(0.3);
+      expect(Math.abs(a.eyes.x - at.x)).toBeLessThan(0.15);
+    }
+    // The overlay keeps the sim position: what kills.
+    const ring = v.group.getObjectByName('mummy_contact_1') as Mesh;
+    expect(ring.position.x).toBeCloseTo(simR.x, 9);
+    expect(ring.position.z).toBeCloseTo(simR.z, 9);
+    // Apart again, both are back on their lines.
+    const far: WorldXZ[] = [AT, { x: AT.x + 4, z: AT.z }];
+    v.update(both, { levelMs: 1000, position: (i) => far[i] ?? AT });
+    const holder1 = holder(1);
+    expect(holder1.position.x).toBeCloseTo(AT.x + 4, 9);
+    // A crumbling mummy makes nobody step aside.
+    v.died(0, 2000);
+    v.update([{ ...both[0], alive: false } as MummyNow, both[1] as MummyNow], {
+      levelMs: 2000,
+      position: (i) => sim[i] ?? AT,
+    });
+    expect(holder1.position.x).toBeCloseTo(simR.x, 9);
+  });
+
   it('a full level adds no program key the empty view lacks', () => {
     const keys = (root: Object3D) => {
       const out = new Set<string>();
