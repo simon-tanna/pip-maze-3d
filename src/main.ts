@@ -436,6 +436,7 @@ async function boot(shell: Shell): Promise<void> {
       cameraQuaternion: camera.quaternion,
       reduced: reducedMotion.matches,
     });
+    if (win.visible) win.setLocked(director.winLocked); // the Final Win's prompt waits for it
     scene.environmentIntensity = look.lights.envIntensity;
     chamber.update();
     decor.update();
@@ -526,8 +527,17 @@ async function boot(shell: Shell): Promise<void> {
       playerScreen.hide();
       titleScreen.show();
     } else if (to === 'descending') titleScreen.hide();
-    else if (to === 'win') win.show({ final: director.final });
-    else if (to === 'closing') win.hide();
+    else if (to === 'win') {
+      win.show({
+        final: director.final,
+        levelIndex: director.levelIndex,
+        runCoins: tally.coins,
+        balance: balance(),
+        locked: director.winLocked,
+        timing: look.shell,
+        reduced: reducedMotion.matches,
+      });
+    } else if (to === 'closing') win.hide();
     else if (to === 'building') screens.hide();
     else if (to === 'failed') {
       playerScreen.hide();
