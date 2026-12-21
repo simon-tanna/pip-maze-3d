@@ -1,5 +1,5 @@
 import { PerspectiveCamera, Scene, Timer, Vector3 } from 'three';
-import type { Camera, Light } from 'three';
+import type { Camera, Light, Mesh } from 'three';
 import type { WorldXZ } from '@core/grid';
 import { loadCharacter, loadGltf } from '@assets/models';
 import { planChamber } from '@core/chamber-plan';
@@ -28,6 +28,9 @@ import { createFlamesView, FLAME_MODEL } from '@render/flames';
 import { createFrameStats } from '@render/frame-stats';
 import { createFx } from '@render/fx';
 import { createHeroView, HERO_MODEL, heroFrame } from '@render/hero';
+import type { HeroView } from '@render/hero';
+import { dressStandIn } from '@render/hero-standins';
+import type { StandInFeature } from '@render/hero-standins';
 import { createLevelViews } from '@render/level-views';
 import { createLightRig, createPaletteEnvironment } from '@render/lights';
 import { createMummiesView, MUMMY_CAPACITY, MUMMY_MODEL } from '@render/mummies';
@@ -219,6 +222,30 @@ async function boot(shell: Shell): Promise<void> {
     for (const warning of last.warnings) console.warn(`[run] ${warning}`);
     lastLevel = last.lastLevel;
   }
+  // RESEARCH (m4-three-heroes-cost): `?heroes=1|3`, `?heroSrc=clone|files`,
+  // `?heroMat=recolor,slot,lamp,nmap`, `?heroWarm=scene|lazy|proto`.
+  const heroCount = Number(query.get('heroes') ?? 1);
+  const heroSrc = query.get('heroSrc') ?? 'clone';
+  const heroMat = new Set(
+    (query.get('heroMat') ?? '').split(',').filter(Boolean) as StandInFeature[],
+  );
+  const heroWarm = query.get('heroWarm') ?? 'scene';
+  // `?heroStress=N`: N more Pip clones in the Title trio (a cost slope, never a design).
+  const heroStress = Number(query.get('heroStress') ?? 0);
+  const heroNames = [
+    ...[HERO_MODEL, 'characters/john', 'characters/ellen']
+      .slice(0, heroCount)
+      .map((n, i) => (heroSrc === 'files' || i === 0 ? n : HERO_MODEL)),
+    ...Array.from({ length: heroStress }, () => HERO_MODEL),
+  ];
+  const heroLoad = {
+    startMs: performance.now(),
+    heroEndMs: [] as number[],
+    heroesMs: 0,
+    allMs: 0,
+    compiledMs: 0,
+  };
+  Object.assign(window, { __heroLoad: heroLoad });
   const run = resolveRun(query, drawSeed);
   for (const warning of run.warnings) console.warn(`[run] ${warning}`);
   logRun(run);
@@ -226,19 +253,30 @@ async function boot(shell: Shell): Promise<void> {
   // `building`'s precompile compiles every program, before the first screen shows. The
   // shell is not a loading screen and must never become one: no lazy or background
   // loading behind it, and no loading indicator on it.
-  const [kit, bladeKit, flameKit, spikeKit, pip, gold, props, vinesKit, mummyBodies] =
+  const [kit, bladeKit, flameKit, spikeKit, heroBodies, gold, props, vinesKit, mummyBodies] =
     await Promise.all([
       loadGltf(CHAMBER_KIT),
       loadGltf(BLADE_MODEL),
       loadGltf(FLAME_MODEL),
       loadGltf(SPIKE_MODEL),
-      loadCharacter(HERO_MODEL),
+      Promise.all(
+        heroNames.map((n) =>
+          loadCharacter(n).then((c) => {
+            heroLoad.heroEndMs.push(performance.now() - heroLoad.startMs);
+            return c;
+          }),
+        ),
+      ).then((c) => {
+        heroLoad.heroesMs = performance.now() - heroLoad.startMs;
+        return c;
+      }),
       loadGltf(PICKUPS_MODEL),
       loadGltf(DECOR_MODEL),
       loadGltf(VINES_MODEL),
       // One skinned instance per mummy slot, each with its own skeleton and mixer.
       Promise.all(Array.from({ length: MUMMY_CAPACITY }, () => loadCharacter(MUMMY_MODEL))),
     ]);
+  heroLoad.allMs = performance.now() - heroLoad.startMs;
   screens.hide(); // the iris stays shut until the first chamber is built
 
   const tally = createRunTally();
@@ -285,8 +323,62 @@ async function boot(shell: Shell): Promise<void> {
   scene.add(flames.group);
   const blades = createBladesView(bladeKit, scene.environment);
   scene.add(blades.group);
-  const hero = createHeroView(pip, { reducedMotion: () => reducedMotion.matches });
+  const heroViews: HeroView[] = heroBodies.map((c) =>
+    createHeroView(c, { reducedMotion: () => reducedMotion.matches }),
+  );
+  const hero = heroViews[0] as HeroView;
   scene.add(hero.object);
+  const lampRim = {
+    rimColor: { value: color('CREAM') },
+    rimStrength: { value: look.hero.rimStrength },
+    rimPower: { value: look.hero.rimPower },
+    hitFlash: { value: 0 },
+    flashColor: { value: color('CREAM') },
+  };
+  heroViews.forEach((v, i) => {
+    if (i === 0) return;
+    v.object.name = i === 1 ? 'hero_john' : 'hero_ellen';
+    dressStandIn(v.object, i === 1 ? 'john' : 'ellen', heroMat, lampRim);
+  });
+  /** Research: which view plays the hero, the Title trio, and each extra's warm state. */
+  const heroState = { active: 0, trio: false, warmed: heroViews.map(() => true) };
+  const addedToScene = heroViews.map((_, i) => i === 0);
+  const ensureInScene = (i: number) => {
+    const v = heroViews[i];
+    if (!v || addedToScene[i]) return;
+    scene.add(v.object);
+    addedToScene[i] = true;
+  };
+  heroViews.forEach((v, i) => {
+    if (i === 0) return;
+    if (heroWarm === 'lazy') return;
+    ensureInScene(i);
+    v.object.visible = false;
+    if (heroWarm === 'proto') {
+      // The mummies' and the Win rays' warm: drawn once at zero scale, never culled.
+      heroState.warmed[i] = false;
+      v.object.scale.setScalar(0);
+      const pending = new Set<Mesh>();
+      v.object.traverse((o) => {
+        const m = o as Mesh;
+        if (!m.isMesh) return;
+        m.frustumCulled = false;
+        pending.add(m);
+        m.onAfterRender = () => {
+          pending.delete(m);
+          if (pending.size > 0) return;
+          heroState.warmed[i] = true;
+          v.object.scale.setScalar(1);
+          v.object.traverse((o2) => {
+            const m2 = o2 as Mesh;
+            if (!m2.isMesh) return;
+            m2.frustumCulled = true;
+            m2.onAfterRender = () => undefined;
+          });
+        };
+      });
+    }
+  });
   // Dust, puffs and sparkles on the sim's events, and the death shake.
   const fx = createFx({ reducedMotion: () => reducedMotion.matches });
   scene.add(fx.group);
@@ -423,8 +515,33 @@ async function boot(shell: Shell): Promise<void> {
   const sync = (alpha: number) => {
     const h = heroFrame(sim, alpha);
     const { timeMs } = h;
+    const activeView = heroViews[heroState.active] ?? hero;
     h.winning = inWin(machine.state); // Pip faces south, `win`
-    hero.update(h);
+    let extra = 0;
+    heroViews.forEach((v, i) => {
+      if (i === heroState.active) {
+        ensureInScene(i);
+        v.object.visible = true;
+        v.update(h);
+      } else if (!heroState.warmed[i]) {
+        v.object.visible = true; // the zero-scale warm draw
+        v.update({ ...h, winning: false, moving: false, fallen: false, diedAtMs: null });
+      } else if (heroState.trio) {
+        ensureInScene(i);
+        v.object.visible = true;
+        const k = extra++;
+        // The trio's two at ±0.8 m; stress clones in rows of 6 south of them.
+        const dx = k < 2 ? (k === 0 ? -0.8 : 0.8) : (((k - 2) % 6) - 2.5) * 0.7;
+        const dz = k < 2 ? 0.3 : 1.0 + Math.floor((k - 2) / 6) * 0.8;
+        v.update({
+          position: { x: h.position.x + dx, z: h.position.z + dz },
+          facing: 'south',
+          timeMs,
+          moving: false,
+          fallen: false,
+        });
+      } else v.object.visible = false;
+    });
     const chestShake = pickups.shake(timeMs);
     const deathShake = fx.shake(timeMs);
     shake.x = chestShake.x + deathShake.x;
@@ -468,7 +585,7 @@ async function boot(shell: Shell): Promise<void> {
     marks.update(timeMs); // after the camera and the mummies
     damageFlash.update(timeMs);
     iris.update(timeMs);
-    rig.update({ hero: hero.object.position, poolsAtPeak: look.bench.poolsAtPeak });
+    rig.update({ hero: activeView.object.position, poolsAtPeak: look.bench.poolsAtPeak });
   };
   const frame = (alpha: number) => {
     sync(alpha);
@@ -655,6 +772,36 @@ async function boot(shell: Shell): Promise<void> {
         bladeZone: zone,
         hero: hero.object,
         heroView: hero,
+        /** Research: the three hero views, the active one and the Title trio. */
+        heroes: {
+          views: heroViews.map((v) => v.object),
+          get active() {
+            return heroState.active;
+          },
+          set active(i: number) {
+            heroState.active = i;
+          },
+          get trio() {
+            return heroState.trio;
+          },
+          set trio(on: boolean) {
+            heroState.trio = on;
+          },
+          warmed: () => [...heroState.warmed],
+          async timeParse(name: string) {
+            const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+            const { clone } = await import('three/addons/utils/SkeletonUtils.js');
+            const url = `${import.meta.env.BASE_URL}models/${name}.glb`;
+            const t0 = performance.now();
+            const buf = await (await fetch(url)).arrayBuffer();
+            const t1 = performance.now();
+            const gltf = await new GLTFLoader().parseAsync(buf, '');
+            const t2 = performance.now();
+            clone(gltf.scene);
+            const t3 = performance.now();
+            return { fetchMs: t1 - t0, parseMs: t2 - t1, cloneMs: t3 - t2, bytes: buf.byteLength };
+          },
+        },
         fx,
         damageFlash,
         cameraRig,
@@ -682,6 +829,7 @@ async function boot(shell: Shell): Promise<void> {
   // No frames while the first compile runs: a frame would compile the same programs
   // synchronously. The director reports a rejection itself.
   await compiled.catch(() => undefined);
+  heroLoad.compiledMs = performance.now() - heroLoad.startMs;
   if (machine.state === 'failed') return;
 
   const timer = new Timer();

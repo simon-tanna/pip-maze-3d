@@ -30,7 +30,7 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      testIgnore: ['bench.spec.ts', 'nfr.spec.ts'],
+      testIgnore: ['bench.spec.ts', 'nfr.spec.ts', 'heroes.spec.ts'],
       use: {
         ...devices['Desktop Chrome'],
         // Software WebGL so headless runs work without a GPU.
@@ -43,7 +43,7 @@ export default defineConfig({
       // identity on the real GPU (M2 ticket 01).
       // `NFR=1 pnpm exec playwright test --project=gpu nfr`: M2's NFR measurements (ticket 20).
       name: 'gpu',
-      testMatch: ['bench.spec.ts', 'post-identity.spec.ts', 'nfr.spec.ts'],
+      testMatch: ['bench.spec.ts', 'post-identity.spec.ts', 'nfr.spec.ts', 'heroes.spec.ts'],
       fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],
